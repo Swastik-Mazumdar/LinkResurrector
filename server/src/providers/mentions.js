@@ -14,10 +14,26 @@
  */
 
 import { LrError, ERROR_CODES } from '../util/errors.js';
+import { createTtlCache, createRateGate } from '../util/cache.js';
 import { isInfraHost } from '../util/html.js';
 import { registrableDomain } from '../util/url.js';
 
 const SHARED_CERT_INFRA_PATTERN = /(?:cloudflaressl\.com|cloudflare\.com|fastly\.net|cloudfront\.net|herokuapp\.com|netlify\.app|vercel\.app|github\.io|akamaized\.net|azurewebsites\.net|appspot\.com|incapdns\.net|impervadns\.net)$/i;
+const PUBLIC_API_USER_AGENT = 'LinkResurrector/1.0.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+const DAY_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function stripUrlForPublicApi(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    u.username = '';
+    u.password = '';
+    u.search = '';
+    u.hash = '';
+    return u.href;
+  } catch {
+    return '';
+  }
+}
 
 const PLATFORM_HOSTS = new Set([
   'reddit.com', 'news.ycombinator.com', 'hn.algolia.com', 'duckduckgo.com',
@@ -87,15 +103,25 @@ function targetUrlsFromMention(mention) {
 }
 
 export function createMentionsProvider({ fetcher, config }) {
+  const queryCache = createTtlCache(DAY_TTL_MS, 200);
+  const certCache = createTtlCache(DAY_TTL_MS, 200);
+  const gate = createRateGate(config.mentions?.minIntervalMs ?? 0);
+
   const sources = [
     {
       name: 'hacker-news',
       async search(query) {
         const url = `${config.mentions.hackerNews}?query=${encodeURIComponent(query)}&hitsPerPage=10`;
-        const response = await fetcher(url, {
-          timeoutMs: config.fetchTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-        });
+        const response = await gate(() =>
+          fetcher(url, {
+            timeoutMs: config.fetchTimeoutMs,
+            maxBytes: config.maxResponseBytes,
+            headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+          })
+        );
+        if (response.status === 401 || response.status === 403 || response.status === 429) {
+          throw new LrError(ERROR_CODES.RATE_LIMITED, 'Hacker News rate-limited the query.');
+        }
         if (response.status !== 200) {
           throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `Hacker News mention lookup failed (HTTP ${response.status}).`);
         }
@@ -114,11 +140,14 @@ export function createMentionsProvider({ fetcher, config }) {
       name: 'duckduckgo',
       async search(query) {
         const url = `${config.mentions.duckDuckGo}?q=${encodeURIComponent(query)}&format=json&no_redirect=1&no_html=1`;
-        const response = await fetcher(url, {
-          timeoutMs: config.fetchTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-        });
-        if (response.status === 429 || response.status === 403) {
+        const response = await gate(() =>
+          fetcher(url, {
+            timeoutMs: config.fetchTimeoutMs,
+            maxBytes: config.maxResponseBytes,
+            headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+          })
+        );
+        if (response.status === 401 || response.status === 429 || response.status === 403) {
           throw new LrError(ERROR_CODES.RATE_LIMITED, 'DuckDuckGo refused the mention query.');
         }
         if (response.status !== 200) {
@@ -139,12 +168,14 @@ export function createMentionsProvider({ fetcher, config }) {
       name: 'github',
       async search(query) {
         const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=5`;
-        const response = await fetcher(url, {
-          timeoutMs: config.fetchTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-          headers: { accept: 'application/vnd.github+json' },
-        });
-        if (response.status === 429 || response.status === 403) {
+        const response = await gate(() =>
+          fetcher(url, {
+            timeoutMs: config.fetchTimeoutMs,
+            maxBytes: config.maxResponseBytes,
+            headers: { accept: 'application/vnd.github+json', 'user-agent': PUBLIC_API_USER_AGENT },
+          })
+        );
+        if (response.status === 401 || response.status === 429 || response.status === 403) {
           throw new LrError(ERROR_CODES.RATE_LIMITED, 'GitHub search rate-limited.');
         }
         if (response.status !== 200) {
@@ -165,11 +196,16 @@ export function createMentionsProvider({ fetcher, config }) {
       name: 'wikipedia',
       async search(query) {
         const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=1&srlimit=5`;
-        const response = await fetcher(url, {
-          timeoutMs: config.fetchTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-          headers: { accept: 'application/json' },
-        });
+        const response = await gate(() =>
+          fetcher(url, {
+            timeoutMs: config.fetchTimeoutMs,
+            maxBytes: config.maxResponseBytes,
+            headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+          })
+        );
+        if (response.status === 401 || response.status === 403 || response.status === 429) {
+          throw new LrError(ERROR_CODES.RATE_LIMITED, 'Wikipedia rate-limited the query.');
+        }
         if (response.status !== 200) {
           throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `Wikipedia lookup failed (HTTP ${response.status}).`);
         }
@@ -194,6 +230,10 @@ export function createMentionsProvider({ fetcher, config }) {
      * blocks the others. @returns {Promise<{ results: Array, providers: Array }>}
      */
     async search(query) {
+      const cacheKey = `q:${String(query || '').trim().toLowerCase()}`;
+      const cached = queryCache.get(cacheKey);
+      if (cached) return cached;
+
       const results = [];
       const usedProviders = [];
       const seen = new Set();
@@ -221,17 +261,20 @@ export function createMentionsProvider({ fetcher, config }) {
         }
         usedProviders.push(source.name);
       }));
-      return { results, providers: usedProviders };
+      const out = { results, providers: usedProviders };
+      if (usedProviders.length > 0) queryCache.set(cacheKey, out);
+      return out;
     },
 
     /**
      * Queries built from the original site's identity: exact title plus a
-     * "where does X live now" phrasing that forum posts use.
+     * "where does X live now" phrasing. Strips query/fragment/credentials first.
      */
     buildQueries(identity, originalUrl = '') {
       const queries = [];
       const title = (identity?.title ?? '').replace(/\s*[|–—-]\s*[^|–—-]{2,}$/, '').trim();
-      const host = hostOfUrl(originalUrl);
+      const safeUrl = stripUrlForPublicApi(originalUrl);
+      const host = hostOfUrl(safeUrl || originalUrl);
       const brand = host ? host.split('.')[0] : '';
 
       if (title && title.length >= 3) {
@@ -254,13 +297,17 @@ export function createMentionsProvider({ fetcher, config }) {
     async lookupCertSiblings(domain) {
       const targetReg = registrableDomain(String(domain || '').toLowerCase());
       if (!targetReg || /\.(?:example|invalid|test|localhost|local)$/i.test(targetReg)) return [];
+      const cached = certCache.get(targetReg);
+      if (cached) return cached;
       try {
         const url = `https://crt.sh/?q=${encodeURIComponent(targetReg)}&output=json`;
-        const response = await fetcher(url, {
-          timeoutMs: Math.min(config.fetchTimeoutMs ?? 5000, 5000),
-          maxBytes: Math.min(config.maxResponseBytes ?? 2 * 1024 * 1024, 1024 * 1024),
-          headers: { accept: 'application/json' },
-        });
+        const response = await gate(() =>
+          fetcher(url, {
+            timeoutMs: Math.min(config.fetchTimeoutMs ?? 5000, 5000),
+            maxBytes: Math.min(config.maxResponseBytes ?? 2 * 1024 * 1024, 1024 * 1024),
+            headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+          })
+        );
         if (response.status !== 200) return [];
         const rows = JSON.parse(String(response.body ?? '[]'));
         if (!Array.isArray(rows)) return [];
@@ -277,7 +324,9 @@ export function createMentionsProvider({ fetcher, config }) {
           }
           if (siblings.size >= 4) break;
         }
-        return [...siblings.values()];
+        const out = [...siblings.values()];
+        certCache.set(targetReg, out);
+        return out;
       } catch {
         return [];
       }

@@ -6,8 +6,9 @@ import { config } from '../src/config.js';
 import { createApiServer } from '../src/api/routes.js';
 import { createJobStore } from '../src/jobs/jobStore.js';
 import { createSearchProvider } from '../src/providers/search.js';
-import { createCandidateVerifier } from '../src/core/candidateVerifier.js';
+import { createCandidateVerifier, stripTrackingParams } from '../src/core/candidateVerifier.js';
 import { createHealthChecker } from '../src/core/healthChecker.js';
+import { stripUrlForPublicApi } from '../src/providers/mentions.js';
 
 test('SECURITY PENTEST [DAEMON-HOST-GUARD]: daemon blocks DNS rebinding Host header', async () => {
   const logger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -95,4 +96,43 @@ test('UNIVERSAL REDIRECT GUARD: rejects opaque ad/auction/tracker redirect targe
   });
   const shell = await checkUrl('https://redirect-shell.example/');
   assert.equal(shell.suspect, 'redirect_shell');
+});
+
+test('OPEN-SOURCE HARDENING: URL sanitization, soft-404, cross-domain canonical, and tracking param stripping', async () => {
+  assert.equal(
+    stripUrlForPublicApi('https://user:pass@private.example/item?token=secret123#frag'),
+    'https://private.example/item'
+  );
+  assert.equal(
+    stripTrackingParams('https://newsite.example/home?utm_source=x&fbclid=y&keep=1'),
+    'https://newsite.example/home?keep=1'
+  );
+
+  const checkSoft = createHealthChecker({
+    fetcher: async (u) => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<html><head><title>Notice</title></head><body>This page is no longer available.</body></html>',
+      finalUrl: u,
+      chain: [{ url: u, status: 200 }],
+      elapsedMs: 10,
+    }),
+    config,
+    logger: { debug() {}, warn() {}, error() {} },
+  });
+  assert.equal((await checkSoft('https://gone-soft.example/')).suspect, 'soft_404');
+
+  const checkCanonical = createHealthChecker({
+    fetcher: async (u) => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<html><head><title>Moved</title><link rel="canonical" href="https://new-home.example/"></head><body>Moved</body></html>',
+      finalUrl: u,
+      chain: [{ url: u, status: 200 }],
+      elapsedMs: 10,
+    }),
+    config,
+    logger: { debug() {}, warn() {}, error() {} },
+  });
+  assert.equal((await checkCanonical('https://old-home.example/')).crossDomainRedirect, 'https://new-home.example/');
 });

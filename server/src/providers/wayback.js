@@ -10,6 +10,19 @@ import { LrError, ERROR_CODES } from '../util/errors.js';
 import { createTtlCache, createRateGate } from '../util/cache.js';
 
 const CDX_FIELDS = 'timestamp,original,statuscode,mimetype,digest,length';
+const WAYBACK_USER_AGENT = 'LinkResurrector/1.0.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+
+function sanitizeUrlForArchive(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    u.username = '';
+    u.password = '';
+    u.hash = '';
+    return u.href;
+  } catch {
+    return String(rawUrl || '');
+  }
+}
 
 export function createWaybackClient({ fetcher, config, logger }) {
   const { wayback } = config;
@@ -24,7 +37,8 @@ export function createWaybackClient({ fetcher, config, logger }) {
    *
    * @returns {Promise<{ available: boolean, snapshots: Array, reason?: string }>}
    */
-  async function querySnapshots(url) {
+  async function querySnapshots(rawUrl) {
+    const url = sanitizeUrlForArchive(rawUrl);
     const cacheKey = `cdx:${url}`;
     const cached = cache.get(cacheKey);
     if (cached) return cached;
@@ -45,7 +59,7 @@ export function createWaybackClient({ fetcher, config, logger }) {
         fetcher(`${wayback.cdxEndpoint}?${params}`, {
           timeoutMs: config.fetchTimeoutMs,
           maxBytes: config.maxResponseBytes,
-          headers: { accept: 'application/json' },
+          headers: { accept: 'application/json', 'user-agent': WAYBACK_USER_AGENT },
         })
       );
     } catch (err) {
@@ -122,7 +136,7 @@ export function createWaybackClient({ fetcher, config, logger }) {
       fetcher(playbackFree, {
         timeoutMs: config.fetchTimeoutMs,
         maxBytes: config.maxResponseBytes,
-        headers: { accept: 'text/html' },
+        headers: { accept: 'text/html', 'user-agent': WAYBACK_USER_AGENT },
       })
     );
   }

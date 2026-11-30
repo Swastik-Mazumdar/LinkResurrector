@@ -138,9 +138,12 @@ LinkResurrector/
 
 ---
 
-## 8. Disclaimer
+## 8. Privacy & Disclaimer
 
-LinkResurrector is provided for **personal, archival, and educational use**. Users are solely responsible for ensuring that the URLs they check and their use of this tool comply with applicable laws and the Terms of Service of any target websites. The software is provided "as is" without warranty of any kind under the [MIT License](LICENSE).
+- **Local-only execution with zero telemetry:** LinkResurrector runs entirely on your device. It has no central backend and collects or transmits zero telemetry, analytics, or browsing history to the author.
+- **Sanitized public API queries:** When recovering a link, sanitized queries (with query strings, fragments, and embedded credentials stripped) are sent directly from your device to public APIs (Wayback Machine, Hacker News Algolia, DuckDuckGo Instant Answer, GitHub, Wikipedia, and `crt.sh`).
+- **Heuristic verdict, not a security guarantee:** A `verified_successor` (`>= 80/100`) result is an automated heuristic match based on redirects, archived evidence, and page similarity — not a guarantee of domain ownership, safety, or security.
+- **User & operator responsibility:** LinkResurrector is provided for personal, archival, and educational use under the [MIT License](LICENSE). Operators and users are responsible for complying with applicable laws and the Terms of Service and rate limits of any third-party APIs or target websites.
 
 ---
 

@@ -7,7 +7,7 @@
  */
 
 import { mapNetworkError } from '../security/ssrf.js';
-import { extractIdentity } from '../util/html.js';
+import { extractIdentity, isInfraHost } from '../util/html.js';
 import { hostOf, registrableDomain } from '../util/url.js';
 
 const PARKED_PATTERNS = [
@@ -34,6 +34,14 @@ const ERROR_PAGE_PATTERNS = [
   /page not found/i,
   /site not found/i,
   /web server is (?:down|temporarily unable)/i,
+];
+
+const SOFT_404_PATTERNS = [
+  /no longer available/i,
+  /account (?:has been )?suspended/i,
+  /this (?:site|page|website) is (?:currently )?unavailable/i,
+  /(?:site|website|domain) (?:has )?expired/i,
+  /coming soon/i,
 ];
 
 const REDIRECT_SHELL_TITLE_PATTERN =
@@ -106,16 +114,27 @@ export function createHealthChecker({ fetcher, config, logger }) {
         ) {
           record.suspect = 'error_page';
         } else if (
-          REDIRECT_SHELL_TITLE_PATTERN.test((record.identity.title || '').trim()) ||
-          (record.identity.metaRefresh && registrableDomain(hostOf(record.identity.metaRefresh)) !== registrableDomain(originalHost))
+          body.length < 4096 &&
+          SOFT_404_PATTERNS.some((pattern) => pattern.test(body))
         ) {
+          record.suspect = 'soft_404';
+        } else if (REDIRECT_SHELL_TITLE_PATTERN.test((record.identity.title || '').trim())) {
           record.suspect = 'redirect_shell';
+        }
+
+        // If canonical, og:url, or meta refresh points off-domain, record it as a migration lead
+        for (const candidateUrl of [record.identity.metaRefresh, record.identity.canonical, record.identity.ogUrl]) {
+          if (!candidateUrl || record.crossDomainRedirect) continue;
+          const candidateHost = hostOf(candidateUrl);
           if (
-            record.identity.metaRefresh &&
-            !record.crossDomainRedirect &&
-            registrableDomain(hostOf(record.identity.metaRefresh)) !== registrableDomain(originalHost)
+            candidateHost &&
+            !isInfraHost(candidateHost) &&
+            registrableDomain(candidateHost) !== registrableDomain(originalHost)
           ) {
-            record.crossDomainRedirect = record.identity.metaRefresh;
+            record.crossDomainRedirect = candidateUrl;
+            if (candidateUrl === record.identity.metaRefresh && !record.suspect) {
+              record.suspect = 'redirect_shell';
+            }
           }
         }
       }

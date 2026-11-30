@@ -1,11 +1,15 @@
 /**
  * Evidence ranking + confidence engine (Phase 10).
  *
- * Explainable heuristic scoring (NOT probabilities). Correlated evidence is
- * de-duplicated (one weight per evidence TYPE, keeping the strongest
- * instance). Impersonation guard: verification requires either at least one
- * STRUCTURAL signal (live redirect / announcement / canonical / meta
- * refresh) or (search discovery + genuinely matching identity).
+ * Explainable heuristic scoring (0–100, NOT probabilities). Correlated evidence
+ * is de-duplicated (one weight per evidence TYPE, keeping the strongest
+ * instance).
+ *
+ * `verified_successor` (>= 80/100 by default) requires BOTH:
+ *   1. Identity similarity (title/description/brand match) or verified structural
+ *      authority (live redirect / migration announcement / canonical / meta refresh), AND
+ *   2. Independent corroboration (`ACCESSIBLE_DESTINATION_BONUS` on non-contradicted
+ *      HTML destination, or search/mention corroboration with strong identity).
  */
 
 import { hostOf } from '../util/url.js';

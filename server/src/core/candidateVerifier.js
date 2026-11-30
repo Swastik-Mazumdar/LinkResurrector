@@ -12,20 +12,34 @@
  */
 
 import { hostOf, registrableDomain } from '../util/url.js';
+import { isInfraHost } from '../util/html.js';
 import { contentSimilarity, titleSimilarity } from '../util/text.js';
+
+const TRACKING_PARAM_PATTERN = /^(?:utm_[a-z0-9_]+|click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|fbclid|gclid|msclkid|mc_cid|mc_eid|ref)$/i;
+
+export function stripTrackingParams(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (TRACKING_PARAM_PATTERN.test(key)) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    return parsed.href;
+  } catch {
+    return rawUrl;
+  }
+}
 
 function isSuspiciousRedirectTarget(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (isInfraHost(host)) return true;
     const pathname = parsed.pathname || '';
     // Classic ad-network / TDS / auction-lander paths: /4/<32-hex>, /<digit>/<hex24+>, or bare /<hex24+>
     if (/(?:^|\/)\d{1,4}\/[a-f0-9]{16,}(?:\/|$)/i.test(pathname) || /\/[a-f0-9]{24,}(?:\/|$)/i.test(pathname)) {
       return true;
-    }
-    for (const key of parsed.searchParams.keys()) {
-      if (/^(?:click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|popunder|monetag|afu)$/i.test(key)) {
-        return true;
-      }
     }
     return false;
   } catch {
@@ -39,9 +53,10 @@ export function createCandidateVerifier({ checkUrl, logger }) {
    * @param {object} originalContext { identity?, originalUrl? }
    */
   return async function verifyCandidate(candidate, originalContext) {
-    const health = await checkUrl(candidate.url, { timeoutMs: 4500 });
+    const cleanCandidateUrl = stripTrackingParams(candidate.url);
+    const health = await checkUrl(cleanCandidateUrl, { timeoutMs: 4500 });
     const verification = {
-      url: candidate.url,
+      url: cleanCandidateUrl,
       health,
       accessible: health.reachable && !health.suspect,
       restricted: health.restricted,

@@ -27,9 +27,9 @@ const BROWSER_ENGINE_CONFIG = {
   maxCandidatesPerGeneration: 6,
   maxAlternativeBranches: 3,
   maxSnapshotsAnalyzed: 4,
-  fetchTimeoutMs: 12_000,
-  maxResponseBytes: 4 * 1024 * 1024,
-  maxRedirects: 8,
+  fetchTimeoutMs: 10_000,
+  maxResponseBytes: 512 * 1024,
+  maxRedirects: 5,
   minConfidenceToRecurse: 60,
   minConfidenceVerified: 80,
   cacheTtlMs: 10 * 60_000,
@@ -68,16 +68,16 @@ function assertBrowserHostSafe(parsedUrl, allowPrivate = false) {
 
 export function createBrowserFetcher(defaults = {}) {
   return async function browserFetch(rawUrl, options = {}) {
-    const timeoutMs = options.timeoutMs ?? defaults.timeoutMs ?? 12_000;
-    const maxBytes = options.maxBytes ?? defaults.maxBytes ?? 4 * 1024 * 1024;
+    const timeoutMs = options.timeoutMs ?? defaults.timeoutMs ?? 10_000;
+    const maxBytes = options.maxBytes ?? defaults.maxBytes ?? 512 * 1024;
     const truncateOnOverflow = options.truncateOnOverflow ?? (options.maxBytes === undefined);
-    const maxRedirects = options.maxRedirects ?? defaults.maxRedirects ?? 8;
+    const maxRedirects = options.maxRedirects ?? defaults.maxRedirects ?? 5;
     const method = (options.method ?? 'GET').toUpperCase();
     const allowPrivate = Boolean(options.allowPrivateForTesting);
 
     const started = Date.now();
-    const parsed = parseAndValidateUrl(String(rawUrl));
-    assertBrowserHostSafe(parsed, allowPrivate);
+    let current = parseAndValidateUrl(String(rawUrl));
+    assertBrowserHostSafe(current, allowPrivate);
 
     // Strip forbidden browser fetch headers just in case
     const safeHeaders = {};
@@ -87,102 +87,124 @@ export function createBrowserFetcher(defaults = {}) {
       safeHeaders[k] = v;
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+    const fetchFn = options._fetch ?? globalThis.fetch;
+    const visited = new Set();
+    const chain = [];
+    let response = null;
 
-    try {
-      const fetchFn = options._fetch ?? globalThis.fetch;
-      const response = await fetchFn(parsed.href, {
-        method,
-        headers: safeHeaders,
-        body: method !== 'GET' && method !== 'HEAD' ? options.body : undefined,
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        redirect: maxRedirects === 0 ? 'error' : 'follow',
-        signal: controller.signal,
-      });
+    for (let hop = 0; hop <= maxRedirects; hop += 1) {
+      if (visited.has(current.href)) {
+        throw new LrError(ERROR_CODES.REDIRECT_LOOP, 'Redirect loop detected.', { details: { chain } });
+      }
+      visited.add(current.href);
 
-      const finalUrlHref = response.url || parsed.href;
-      const finalParsed = parseAndValidateUrl(finalUrlHref);
-      assertBrowserHostSafe(finalParsed, allowPrivate);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+      try {
+        response = await fetchFn(current.href, {
+          method,
+          headers: safeHeaders,
+          body: method !== 'GET' && method !== 'HEAD' ? options.body : undefined,
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        if (error instanceof LrError) throw error;
+        if (controller.signal.aborted) {
+          throw new LrError(ERROR_CODES.CONNECTION_TIMEOUT, `Timed out after ${timeoutMs}ms`);
+        }
+        throw new LrError(ERROR_CODES.CONNECTION_REFUSED, String(error?.message || 'Network request failed.'));
+      }
+      clearTimeout(timer);
 
-      const contentType = response.headers?.get?.('content-type') ?? '';
-      const isText = /^(text\/|application\/(json|xml|xhtml|javascript))/i.test(contentType) || contentType === '';
+      if (response.type === 'opaqueredirect' || response.status === 0) {
+        throw new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Opaque redirect refused — target could not be SSRF-validated.');
+      }
 
-      let body = null;
-      let truncated = false;
-      if (isText) {
-        if (response.body?.getReader) {
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let total = 0;
-          let text = '';
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            total += value.byteLength;
-            if (total > maxBytes) {
-              if (truncateOnOverflow) {
-                const remain = Math.max(0, value.byteLength - (total - maxBytes));
-                text += decoder.decode(value.subarray(0, remain), { stream: false });
-                truncated = true;
-                try { await reader.cancel(); } catch {}
-                break;
-              }
-              try { await reader.cancel(); } catch {}
-              throw new LrError(ERROR_CODES.BODY_TOO_LARGE, 'Response exceeds size limit.');
-            }
-            text += decoder.decode(value, { stream: true });
-          }
-          if (!truncated) text += decoder.decode();
-          body = text;
-        } else {
-          const text = await response.text();
-          if (text.length > maxBytes) {
+      const location = response.headers?.get?.('location');
+      const isRedirect = [301, 302, 303, 307, 308].includes(response.status) && Boolean(location);
+      chain.push({ url: current.href, status: response.status, location: location ?? null });
+
+      if (!isRedirect) break;
+      if (hop === maxRedirects) {
+        throw new LrError(ERROR_CODES.TOO_MANY_REDIRECTS, `Too many redirects (>${maxRedirects}).`);
+      }
+
+      const nextUrl = parseAndValidateUrl(new URL(location, current.href).href);
+      assertBrowserHostSafe(nextUrl, allowPrivate);
+      current = nextUrl;
+    }
+
+    const finalUrlHref = response.url || current.href;
+    const finalParsed = parseAndValidateUrl(finalUrlHref);
+    assertBrowserHostSafe(finalParsed, allowPrivate);
+    if (finalParsed.href !== current.href) {
+      chain.push({ url: finalParsed.href, status: response.status, location: null });
+    }
+
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    const isText = /^(text\/|application\/(json|xml|xhtml|javascript))/i.test(contentType) || contentType === '';
+
+    let body = null;
+    let truncated = false;
+    if (isText) {
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let total = 0;
+        let text = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
             if (truncateOnOverflow) {
-              body = text.slice(0, maxBytes);
+              const remain = Math.max(0, value.byteLength - (total - maxBytes));
+              text += decoder.decode(value.subarray(0, remain), { stream: false });
               truncated = true;
-            } else {
-              throw new LrError(ERROR_CODES.BODY_TOO_LARGE, 'Response exceeds size limit.');
+              try { await reader.cancel(); } catch {}
+              break;
             }
-          } else {
-            body = text;
+            try { await reader.cancel(); } catch {}
+            throw new LrError(ERROR_CODES.BODY_TOO_LARGE, 'Response exceeds size limit.');
           }
+          text += decoder.decode(value, { stream: true });
+        }
+        if (!truncated) text += decoder.decode();
+        body = text;
+      } else {
+        const text = await response.text();
+        if (text.length > maxBytes) {
+          if (truncateOnOverflow) {
+            body = text.slice(0, maxBytes);
+            truncated = true;
+          } else {
+            throw new LrError(ERROR_CODES.BODY_TOO_LARGE, 'Response exceeds size limit.');
+          }
+        } else {
+          body = text;
         }
       }
-
-      const headersObj = {};
-      response.headers?.forEach?.((val, key) => {
-        headersObj[key.toLowerCase()] = val;
-      });
-
-      const chain = [{ url: parsed.href, status: response.status, location: null }];
-      if (finalParsed.href !== parsed.href) {
-        chain.push({ url: finalParsed.href, status: response.status, location: null });
-      }
-
-      return {
-        status: response.status,
-        headers: headersObj,
-        body,
-        contentType,
-        chain,
-        finalUrl: finalParsed.href,
-        truncated,
-        elapsedMs: Date.now() - started,
-      };
-    } catch (error) {
-      if (error instanceof LrError) throw error;
-      if (controller.signal.aborted) {
-        throw new LrError(ERROR_CODES.CONNECTION_TIMEOUT, `Timed out after ${timeoutMs}ms`);
-      }
-      if (maxRedirects === 0 && /redirect/i.test(String(error?.message || ''))) {
-        throw new LrError(ERROR_CODES.TOO_MANY_REDIRECTS, 'Too many redirects.');
-      }
-      throw new LrError(ERROR_CODES.CONNECTION_REFUSED, String(error?.message || 'Network request failed.'));
-    } finally {
-      clearTimeout(timer);
     }
+
+    const headersObj = {};
+    response.headers?.forEach?.((val, key) => {
+      headersObj[key.toLowerCase()] = val;
+    });
+
+    return {
+      status: response.status,
+      headers: headersObj,
+      body,
+      contentType,
+      chain,
+      finalUrl: finalParsed.href,
+      truncated,
+      elapsedMs: Date.now() - started,
+    };
   };
 }
 
