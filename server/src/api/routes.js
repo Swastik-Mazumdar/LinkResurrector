@@ -25,6 +25,11 @@ export function createApiServer(deps) {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
+    const hostHeader = String(request.headers.host || '').split(':')[0].toLowerCase().replace(/^\[|\]$/g, '');
+    if (hostHeader && !['127.0.0.1', 'localhost', '::1'].includes(hostHeader)) {
+      return sendError(response, new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Host header is not allowed.', { status: 403 }));
+    }
+
     const origin = request.headers.origin;
     if (origin && !isAllowedOrigin(origin, config.allowedOrigins ?? [])) {
       return sendError(response, new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Request origin is not allowed.', { status: 403 }));
@@ -41,7 +46,8 @@ export function createApiServer(deps) {
       return sendJson(response, 200, {
         ok: true,
         service: 'linkresurrector-engine',
-        version: '1.0.0',
+        runtime: 'daemon',
+        version: '1.0.1',
         uptimeSeconds: Math.round(process.uptime()),
         providers: {
           search: {
@@ -82,7 +88,10 @@ export function createApiServer(deps) {
           } catch (error) {
             return sendError(response, error instanceof LrError ? error : new LrError(ERROR_CODES.INVALID_URL, 'Invalid URL.', { status: 400 }));
           }
-          const job = jobStore.createJob(normalized.href, jobRunner);
+          const extra = {
+            titleHint: typeof body.titleHint === 'string' ? body.titleHint.slice(0, 300) : undefined,
+          };
+          const job = jobStore.createJob(normalized.href, (createdJob, helpers) => jobRunner(createdJob, helpers, extra));
           logger.info('resurrect job started', { jobId: job.id, host: normalized.hostname });
           return sendJson(response, 202, { jobId: job.id, status: job.status });
         });

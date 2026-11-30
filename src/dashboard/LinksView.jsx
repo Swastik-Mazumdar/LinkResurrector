@@ -51,7 +51,15 @@ export default function LinksView({ links, filter, showStats, onDelete, onUpdate
 
   const groups = useMemo(() => {
     if (filter !== 'links') return [{ category: null, links: visible }];
-    return LINK_CATEGORIES
+    const dynamicCategories = [];
+    for (const link of visible) {
+      const cat = link.category ?? 'Uncategorized';
+      if (!LINK_CATEGORIES.includes(cat) && !dynamicCategories.includes(cat)) {
+        dynamicCategories.push(cat);
+      }
+    }
+    const allCategories = [...LINK_CATEGORIES, ...dynamicCategories.sort()];
+    return allCategories
       .map((category) => ({
         category,
         links: visible.filter((link) => (link.category ?? 'Uncategorized') === category),

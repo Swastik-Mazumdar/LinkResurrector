@@ -1,7 +1,8 @@
 /** Structured JSON-lines logger (Phase 2 #14). Never logs secrets. */
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
-const threshold = LEVELS[process.env.LR_LOG_LEVEL ?? 'info'] ?? LEVELS.info;
+const envLevel = typeof process !== 'undefined' ? process.env?.LR_LOG_LEVEL : undefined;
+const threshold = LEVELS[envLevel ?? 'info'] ?? LEVELS.info;
 
 function emit(level, component, message, fields) {
   if (LEVELS[level] < threshold) return;

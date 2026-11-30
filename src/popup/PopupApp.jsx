@@ -7,14 +7,17 @@ import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import Toast from '../components/Toast.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
 import { addLink, AUTO_SYNC_LABEL, getLinks, getSettings, LINK_CATEGORIES, setMonitoring } from '../services/linkService.js';
+import { applyThemeToDocument } from '../services/appearanceService.js';
 import { countByStatus, domainOf, safeHref, shortenUrl, timeAgo } from '../lib/format.js';
 
 export default function PopupApp() {
   const [links, setLinks] = useState([]);
   const [monitoring, setMonitoringState] = useState(true);
+  const [theme, setThemeState] = useState('dark');
+  const [wallpaperSnap, setWallpaperSnap] = useState('');
   const [toast, setToast] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [category, setCategory] = useState('Uncategorized');
+  const [category, setCategory] = useState('Auto');
   const [listFilter, setListFilter] = useState('all');
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
@@ -22,7 +25,11 @@ export default function PopupApp() {
   useEffect(() => {
     (async () => {
       setLinks(await getLinks());
-      setMonitoringState((await getSettings()).monitoring);
+      const settings = await getSettings();
+      setMonitoringState(settings.monitoring);
+      setThemeState(settings.theme || 'dark');
+      applyThemeToDocument(settings.theme || 'dark');
+      setWallpaperSnap(settings.wallpaper?.kind !== 'none' ? (settings.wallpaper?.snapshotDataUrl || '') : '');
 
       // Auto-detect current active tab as a starting convenience
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -41,6 +48,24 @@ export default function PopupApp() {
         }
       }
     })().catch(() => { });
+
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      const onChanged = (changes, area) => {
+        if (area !== 'local') return;
+        if (Array.isArray(changes?.lr_links?.newValue)) {
+          setLinks(changes.lr_links.newValue);
+        }
+        if (changes?.lr_settings?.newValue) {
+          const next = changes.lr_settings.newValue;
+          setMonitoringState(next.monitoring !== false);
+          setThemeState(next.theme === 'light' ? 'light' : 'dark');
+          applyThemeToDocument(next.theme === 'light' ? 'light' : 'dark');
+          setWallpaperSnap(next.wallpaper?.kind !== 'none' ? (next.wallpaper?.snapshotDataUrl || '') : '');
+        }
+      };
+      chrome.storage.onChanged.addListener(onChanged);
+      return () => chrome.storage.onChanged.removeListener(onChanged);
+    }
   }, []);
 
   const flash = useCallback((message, tone = 'default') => {
@@ -117,8 +142,19 @@ export default function PopupApp() {
     }
   };
 
+  const hasWallpaper = Boolean(wallpaperSnap);
+
   return (
-    <div className="w-[360px] bg-obsidian p-4 text-frost">
+    <div className={`relative w-[360px] overflow-hidden bg-obsidian p-4 text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+      {/* Wallpaper Snapshot Background Layer (static image or captured frame from live video) */}
+      {hasWallpaper && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <img src={wallpaperSnap} alt="" className="h-full w-full object-cover" />
+          <div className={`absolute inset-0 ${theme === 'light' ? 'bg-white/65 backdrop-blur-[2px]' : 'bg-black/65 backdrop-blur-[2px]'}`} />
+        </div>
+      )}
+
+      <div className="relative z-10">
       {/* Header */}
       <div className="flex items-center justify-between">
         <Logo size="sm" />
@@ -127,7 +163,7 @@ export default function PopupApp() {
           animate={{ opacity: 1, scale: 1 }}
           className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-zinc-400"
         >
-          v1.0.0
+          v1.0.1
         </motion.span>
       </div>
 
@@ -429,6 +465,7 @@ export default function PopupApp() {
               onChange={(event) => setCategory(event.target.value)}
               className="rounded-lg border border-white/10 bg-obsidian px-2 py-1 text-xs text-zinc-300 outline-none focus:border-crimson/50"
             >
+              <option value="Auto">Auto-Categorize</option>
               {LINK_CATEGORIES.map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
@@ -472,6 +509,7 @@ export default function PopupApp() {
       </div>
 
       <Toast toast={toast} />
+      </div>
     </div>
   );
 }

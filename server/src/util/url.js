@@ -1,7 +1,7 @@
 /** URL intake + validation + normalization (Phases 2 #1, 3, 12). */
 
-import net from 'node:net';
 import { LrError, ERROR_CODES } from './errors.js';
+import { isIPv4, isIPv6 } from './ip.js';
 
 /** Pragmatic second-level labels for registrable-domain extraction. */
 const SECOND_LEVEL_LABELS = new Set([
@@ -82,7 +82,7 @@ export function registrableDomain(host) {
 
 export function isIpLiteralHost(host) {
   const bare = host.replace(/^\[|\]$/g, '');
-  return net.isIPv4(bare) === true || net.isIPv6(bare) === true ? bare : null;
+  return isIPv4(bare) || isIPv6(bare) ? bare : null;
 }
 
 export function hostOf(urlLike) {

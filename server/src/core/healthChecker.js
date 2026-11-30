@@ -14,8 +14,15 @@ const PARKED_PATTERNS = [
   /this domain is for sale/i,
   /buy this domain/i,
   /domain (?:is )?(?:parked|parking)/i,
+  /domain (?:has )?expired/i,
+  /domain auction/i,
+  /place (?:a|your) bid/i,
+  /acquire this domain/i,
+  /inquire about this domain/i,
+  /godaddy auctions/i,
   /parkingcrew/i,
   /sedoparking/i,
+  /bodis/i,
   /hugedomains/i,
   /afternic/i,
   /dan\.com/i,
@@ -28,6 +35,9 @@ const ERROR_PAGE_PATTERNS = [
   /site not found/i,
   /web server is (?:down|temporarily unable)/i,
 ];
+
+const REDIRECT_SHELL_TITLE_PATTERN =
+  /^(?:redirecting|redirect|loading|please wait|just a moment|one moment(?:,?\s*please)?|checking your browser|attention required)\s*[.…]*$/i;
 
 export function createHealthChecker({ fetcher, config, logger }) {
   /**
@@ -95,6 +105,18 @@ export function createHealthChecker({ fetcher, config, logger }) {
           ERROR_PAGE_PATTERNS.some((pattern) => pattern.test(body))
         ) {
           record.suspect = 'error_page';
+        } else if (
+          REDIRECT_SHELL_TITLE_PATTERN.test((record.identity.title || '').trim()) ||
+          (record.identity.metaRefresh && registrableDomain(hostOf(record.identity.metaRefresh)) !== registrableDomain(originalHost))
+        ) {
+          record.suspect = 'redirect_shell';
+          if (
+            record.identity.metaRefresh &&
+            !record.crossDomainRedirect &&
+            registrableDomain(hostOf(record.identity.metaRefresh)) !== registrableDomain(originalHost)
+          ) {
+            record.crossDomainRedirect = record.identity.metaRefresh;
+          }
         }
       }
 

@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { id: 'links', label: 'All Links', icon: 'link' },
   { id: 'dead', label: 'Permanently Dead', icon: 'x-circle' },
   { id: 'resurrected', label: 'Resurrected', icon: 'archive' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'about', label: 'About', icon: 'info' },
 ];
 

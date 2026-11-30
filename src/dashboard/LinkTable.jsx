@@ -120,12 +120,20 @@ export default function LinkTable({ links, onDelete, onUpdateCategory }) {
                             Group
                             <select
                               aria-label={`Category for ${link.title}`}
-                              value={LINK_CATEGORIES.includes(link.category) ? link.category : 'Uncategorized'}
+                              value={link.category || 'Uncategorized'}
                               onChange={(event) => onUpdateCategory?.(link.id, event.target.value)}
                               className="rounded border border-white/10 bg-obsidian px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none focus:border-crimson/50"
                             >
+                              {link.category && !LINK_CATEGORIES.includes(link.category) && (
+                                <option value={link.category}>{link.category}</option>
+                              )}
                               {LINK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
                             </select>
+                            {link.autoCategorized && (
+                              <span className="rounded bg-white/5 px-1 py-0.5 text-[9px] text-zinc-500" title="Automatically categorized">
+                                Auto
+                              </span>
+                            )}
                           </label>
                           {link.lastError && <div className="mt-1 text-[10px] text-crimson" title={link.lastError.message}>Backend error: {link.lastError.code}</div>}
                         </div>

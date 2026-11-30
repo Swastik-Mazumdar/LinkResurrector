@@ -12,8 +12,9 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(config.host)) {
   throw new Error('The optional development API is restricted to loopback. The extension uses Native Messaging and does not need a network listener.');
 }
 
-function jobRunner(job, { progress, finishSuccess, finishError }) {
+function jobRunner(job, { progress, finishSuccess, finishError }, extra = {}) {
   return engine.recover(job.url, {
+    titleHint: typeof extra.titleHint === 'string' ? extra.titleHint.slice(0, 300) : undefined,
     onProgress: (event) => progress(event.phase, event.detail),
   }).then(finishSuccess).catch((error) => {
     finishError(error?.code ?? 'INTERNAL_SERVER_ERROR', error?.message ?? 'Recovery failed.');

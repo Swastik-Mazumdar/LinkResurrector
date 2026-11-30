@@ -34,3 +34,128 @@
     background: rgba(239, 68, 68, 0.45);
   }
 }
+
+/* =====================================================================
+ * Light Mode Theme Overrides (activated via Settings -> Theme)
+ * Keeps dark mode 100% unchanged while providing crisp Light Mode UX.
+ * ===================================================================== */
+html.theme-light,
+html.theme-light body {
+  background-color: #f4f5f7;
+  color: #18181b;
+}
+
+html.theme-light .bg-obsidian,
+html.theme-light .bg-obsidian\/70,
+html.theme-light .bg-obsidian\/80 {
+  background-color: #f4f5f7 !important;
+}
+
+html.theme-light .bg-panel,
+html.theme-light .bg-panel\/40,
+html.theme-light .bg-panel\/60,
+html.theme-light .bg-panel\/70,
+html.theme-light .bg-panel\/80 {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+}
+
+html.theme-light .bg-white\/5,
+html.theme-light .bg-white\/\[0\.02\],
+html.theme-light .bg-white\/\[0\.03\],
+html.theme-light .bg-white\/\[0\.05\],
+html.theme-light .bg-white\/\[0\.07\] {
+  background-color: rgba(9, 9, 11, 0.045) !important;
+}
+
+html.theme-light .bg-white\/10,
+html.theme-light .bg-white\/15 {
+  background-color: rgba(9, 9, 11, 0.09) !important;
+}
+
+html.theme-light .border-white\/5,
+html.theme-light .border-white\/10,
+html.theme-light .border-white\/15,
+html.theme-light .border-white\/20 {
+  border-color: rgba(9, 9, 11, 0.11) !important;
+}
+
+html.theme-light .text-white,
+html.theme-light .text-frost,
+html.theme-light .text-zinc-200 {
+  color: #111827 !important;
+}
+
+html.theme-light .text-zinc-300 {
+  color: #27272a !important;
+}
+
+html.theme-light .text-zinc-400 {
+  color: #52525b !important;
+}
+
+html.theme-light .text-zinc-500,
+html.theme-light .text-zinc-600 {
+  color: #71717a !important;
+}
+
+/* Preserve crisp white text on solid crimson primary buttons & badges */
+html.theme-light .bg-crimson,
+html.theme-light .bg-crimson *,
+html.theme-light .bg-crimson-deep,
+html.theme-light .bg-crimson-deep * {
+  color: #ffffff !important;
+}
+
+html.theme-light .text-emerald-300 {
+  color: #059669 !important;
+}
+
+html.theme-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.theme-light .text-sky-200,
+html.theme-light .text-sky-300 {
+  color: #0369a1 !important;
+}
+
+html.theme-light .text-rose-300 {
+  color: #be123c !important;
+}
+
+html.theme-light *::-webkit-scrollbar-thumb {
+  background: rgba(9, 9, 11, 0.2);
+  border: 2px solid #f4f5f7;
+}
+
+/* =====================================================================
+ * Wallpaper Glassmorphism Layer (Dark & Light modes)
+ * ===================================================================== */
+.lr-wallpaper-surface {
+  background-color: transparent !important;
+}
+
+.lr-has-wallpaper .bg-panel,
+.lr-has-wallpaper .bg-panel\/40,
+.lr-has-wallpaper .bg-panel\/60,
+.lr-has-wallpaper .bg-panel\/70,
+.lr-has-wallpaper .bg-panel\/80 {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html.theme-dark .lr-has-wallpaper .bg-panel,
+html.theme-dark .lr-has-wallpaper .bg-panel\/40,
+html.theme-dark .lr-has-wallpaper .bg-panel\/60,
+html.theme-dark .lr-has-wallpaper .bg-panel\/70,
+html.theme-dark .lr-has-wallpaper .bg-panel\/80 {
+  background-color: rgba(14, 14, 18, 0.72) !important;
+}
+
+html.theme-light .lr-has-wallpaper .bg-panel,
+html.theme-light .lr-has-wallpaper .bg-panel\/40,
+html.theme-light .lr-has-wallpaper .bg-panel\/60,
+html.theme-light .lr-has-wallpaper .bg-panel\/70,
+html.theme-light .lr-has-wallpaper .bg-panel\/80 {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+}

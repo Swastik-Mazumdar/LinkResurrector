@@ -7,21 +7,33 @@ import { addLink, getLinks, LINK_CATEGORIES, resultToLinkPatch, updateLink } fro
 
 const PHASE_LABELS = {
   initializing: 'Initializing recovery',
-  checking_original: 'Checking original URL',
-  retrieving_snapshots: 'Retrieving Wayback snapshots',
-  analyzing_history: 'Analyzing historical content',
-  extracting_evidence: 'Extracting migration evidence',
-  discovering_successors: 'Discovering successors',
-  investigating_generation: 'Investigating next generation',
-  verifying_candidates: 'Verifying candidates',
+  checking_original: 'Step 1 · Checking original URL',
+  retrieving_snapshots: 'Step 2 · Retrieving Wayback snapshots',
+  analyzing_history: 'Step 2 · Analyzing historical content',
+  extracting_evidence: 'Step 3 · Extracting migration evidence',
+  discovering_successors: 'Step 3 · Discovering successors',
+  investigating_generation: 'Step 3 · Investigating next generation',
+  verifying_candidates: 'Step 3 · Verifying candidates',
   completed: 'Completed',
   no_successor: 'No verified successor',
   partial: 'Partially recovered',
 };
 
+const THREE_STEPS = [
+  { id: 1, title: 'Live Check', phases: ['initializing', 'checking_original'] },
+  { id: 2, title: 'Archive', phases: ['retrieving_snapshots', 'analyzing_history'] },
+  { id: 3, title: 'Discovery', phases: ['extracting_evidence', 'discovering_successors', 'investigating_generation', 'verifying_candidates'] },
+];
+
+function getStepIndex(phase) {
+  if (!phase) return -1;
+  if (phase === 'completed' || phase === 'no_successor' || phase === 'partial') return THREE_STEPS.length;
+  return THREE_STEPS.findIndex((s) => s.phases.includes(phase));
+}
+
 export default function ResurrectorView({ onSaved }) {
   const [url, setUrl] = useState('');
-  const [category, setCategory] = useState('Uncategorized');
+  const [category, setCategory] = useState('Auto');
   const [health, setHealth] = useState(null);
   const [phase, setPhase] = useState(null);
   const [detail, setDetail] = useState('');
@@ -96,16 +108,50 @@ export default function ResurrectorView({ onSaved }) {
             onChange={(event) => setCategory(event.target.value)}
             className="rounded-md border border-white/10 bg-obsidian px-2 py-1.5 text-xs text-white outline-none focus:border-crimson/50"
           >
+            <option value="Auto">Auto-Categorize</option>
             {LINK_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
-        <div className="mt-3 flex items-center gap-2 text-xs text-zinc-500" role="status">
-          <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-          {health?.ok
-            ? `On-device helper connected · search coverage ${health.searchCoverage ?? 'reduced'}`
-            : 'Native helper unavailable — install the helper on this computer to investigate URLs.'}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500" role="status">
+          <div className="flex items-center gap-2">
+            <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+            {health?.ok
+              ? `${health.runtime === 'daemon' ? 'Daemon connected' : health.runtime === 'native-messaging' ? 'Native helper connected' : 'Engine ready'}${health.searchCoverage === 'full' ? ' · Full web search' : ''}`
+              : 'Connecting…'}
+          </div>
         </div>
       </form>
+
+      {/* Live 3-Step Resurrection Stepper */}
+      {(working || result) && (() => {
+        const activeIdx = getStepIndex(working ? phase : (result?.status || 'completed'));
+        return (
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {THREE_STEPS.map((step, idx) => {
+              const done = activeIdx > idx || (!working && result);
+              const current = working && activeIdx === idx;
+              return (
+                <div
+                  key={step.id}
+                  className={`rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                    current
+                      ? 'border-crimson/50 bg-crimson/10 text-white'
+                      : done
+                        ? 'border-emerald-400/30 bg-emerald-400/[0.05] text-emerald-300'
+                        : 'border-white/10 bg-panel/60 text-zinc-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider">
+                    <span>Step {step.id} of {THREE_STEPS.length}</span>
+                    {done ? <Icon name="check" className="h-3 w-3 text-emerald-400" /> : current ? <span className="h-2 w-2 animate-pulse rounded-full bg-crimson" /> : null}
+                  </div>
+                  <div className="mt-1 font-medium text-white">{step.title}</div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {(working || error) && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border border-crimson/20 bg-crimson/[0.04] p-4">

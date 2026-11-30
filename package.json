@@ -1,16 +1,18 @@
 {
   "name": "linkresurrector",
   "private": true,
-  "version": "1.0.0",
-  "description": "Save, monitor and resurrect your links. Detect dead 404s and keep your bookmarks alive.",
+  "version": "1.0.1",
+  "description": "Save, monitor and resurrect your links. Detect dead 404s, auto-categorize bookmarks, and keep your vault alive.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "setup": "node server/install.mjs",
     "test": "node --test test/",
     "test:engine": "node --test server/test/",
-    "package": "vite build && (cd dist && zip -r ../LinkResurrector-v1.0.0.zip .) && (cd .. && zip -r LinkResurrector-release-v1.0.0.zip LinkResurrector/ -x 'LinkResurrector/node_modules/*' 'LinkResurrector/.git/*')",
+    "pack:crx": "node scripts/pack-crx3.mjs",
+    "package": "vite build && node scripts/pack-crx3.mjs && (cd dist && zip -r ../LinkResurrector-v1.0.1.zip .) && (cd .. && zip -r LinkResurrector-release-v1.0.1.zip LinkResurrector/ -x 'LinkResurrector/node_modules/*' 'LinkResurrector/.git/*')",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$ExtensionId)
+param([string]$ExtensionId = "")
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -20,5 +20,8 @@ if (-not $node) {
   exit 1
 }
 
-# Run the unified installer (generates linkresurrector-host.bat for Windows Chromium compatibility)
-& $node "$scriptDir\install.mjs" $ExtensionId
+if ($ExtensionId) {
+  & $node "$scriptDir\install.mjs" $ExtensionId
+} else {
+  & $node "$scriptDir\install.mjs"
+}

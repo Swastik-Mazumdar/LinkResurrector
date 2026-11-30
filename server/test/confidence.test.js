@@ -135,3 +135,17 @@ test('scores never leave the 0–100 range', () => {
   });
   assert.ok(min.score >= 0);
 });
+
+test('uncorroborated live redirect with zero identity match is rejected', () => {
+  const blind = score(
+    [{ type: 'verified_redirect', detail: 'live redirect chain reached random.example' }],
+    {
+      ...healthyVerification,
+      url: 'https://random.example/4/bfa27025f9001b5481138b27af10b799',
+      hasOriginalTitle: true,
+      similarities: { title: 0, content: 0 },
+    }
+  );
+  assert.equal(blind.accepted, false);
+  assert.ok(blind.score < 80, `blind redirect score ${blind.score} must be < 80`);
+});

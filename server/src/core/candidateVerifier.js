@@ -14,6 +14,25 @@
 import { hostOf, registrableDomain } from '../util/url.js';
 import { contentSimilarity, titleSimilarity } from '../util/text.js';
 
+function isSuspiciousRedirectTarget(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname || '';
+    // Classic ad-network / TDS / auction-lander paths: /4/<32-hex>, /<digit>/<hex24+>, or bare /<hex24+>
+    if (/(?:^|\/)\d{1,4}\/[a-f0-9]{16,}(?:\/|$)/i.test(pathname) || /\/[a-f0-9]{24,}(?:\/|$)/i.test(pathname)) {
+      return true;
+    }
+    for (const key of parsed.searchParams.keys()) {
+      if (/^(?:click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|popunder|monetag|afu)$/i.test(key)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function createCandidateVerifier({ checkUrl, logger }) {
   /**
    * @param {object} candidate { url, source, ... }
@@ -32,6 +51,7 @@ export function createCandidateVerifier({ checkUrl, logger }) {
       // "Sparse" when original identity has no description (e.g. title-hint
       // from a dead URL). Content similarity is then not meaningful.
       identitySparse: !originalContext.identity?.description,
+      hasOriginalTitle: Boolean(originalContext.identity?.title?.trim()),
       canonicalContinues: false,
       furtherMigrationHint: null,
       contradicted: false,
@@ -83,9 +103,18 @@ export function createCandidateVerifier({ checkUrl, logger }) {
       }
     }
 
-    if (health.suspect === 'parked_domain') {
+    if (isSuspiciousRedirectTarget(candidate.url)) {
+      verification.contradicted = true;
+      verification.contradictionReason = 'candidate URL resembles an ad, tracker, or opaque redirect';
+    } else if (!verification.restricted && !health.crossDomainRedirect && !health.identity?.title?.trim()) {
+      verification.contradicted = true;
+      verification.contradictionReason = 'candidate page has no webpage title (empty or script-only lander)';
+    } else if (health.suspect === 'parked_domain') {
       verification.contradicted = true;
       verification.contradictionReason = 'candidate looks like a parked domain';
+    } else if (health.suspect === 'redirect_shell') {
+      verification.contradicted = true;
+      verification.contradictionReason = 'candidate serves a redirect/loading shell rather than a real website';
     } else if (health.suspect === 'error_page') {
       verification.contradicted = true;
       verification.contradictionReason = 'candidate serves an error page';

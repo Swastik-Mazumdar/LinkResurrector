@@ -1,12 +1,21 @@
 /**
  * IP classification for SSRF protection (Phase 12).
+ * Isomorphic (Node + Browser extension compatible; zero node:net dependency).
  *
  * Every resolved address must pass `isPrivateIp` === false before any
  * connection is attempted — including at connect time via the safe
  * fetcher's custom DNS lookup (anti DNS-rebinding).
  */
 
-import net from 'node:net';
+const IPV4_EXACT_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+export function isIPv4(ip) {
+  return typeof ip === 'string' && IPV4_EXACT_RE.test(ip);
+}
+
+export function isIPv6(ip) {
+  return typeof ip === 'string' && ip.includes(':') && expandIPv6(ip) !== null;
+}
 
 const IPV4_PRIVATE_RANGES = [
   { start: 0, end: 0 }, // 0.0.0.0/8 "this network"
@@ -61,6 +70,7 @@ export function expandIPv6(ip) {
   let tail = '';
   const doubleColon = cleaned.indexOf('::');
   if (doubleColon !== -1) {
+    if (cleaned.indexOf('::', doubleColon + 2) !== -1) return null;
     head = cleaned.slice(0, doubleColon);
     tail = cleaned.slice(doubleColon + 2);
   }
@@ -76,15 +86,16 @@ export function expandIPv6(ip) {
 
   const missing = 8 - (headGroups.length + tailGroups.length);
   if (doubleColon === -1 && headGroups.length + tailGroups.length !== 8) return null;
-  if (missing < 0) return null;
+  if (doubleColon !== -1 && missing < 1) return null;
 
   const groups =
     doubleColon === -1
       ? headGroups
       : [...headGroups, ...Array(missing).fill('0'), ...tailGroups];
   if (groups.length !== 8) return null;
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
 
-  const ints = groups.map((g) => Number.parseInt(g || '0', 16));
+  const ints = groups.map((g) => Number.parseInt(g, 16));
   if (ints.some((n) => !Number.isFinite(n) || n < 0 || n > 0xffff)) return null;
   return ints;
 }
@@ -133,7 +144,7 @@ function isPrivateIPv6(ip) {
 
 /** True when the address must never be contacted by the recovery engine. */
 export function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) return isPrivateIPv4(ip);
-  if (net.isIPv6(ip)) return isPrivateIPv6(ip);
+  if (isIPv4(ip)) return isPrivateIPv4(ip);
+  if (isIPv6(ip)) return isPrivateIPv6(ip);
   return true;
 }

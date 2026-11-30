@@ -17,7 +17,7 @@ export default function AboutView() {
             Link<span className="font-light text-zinc-300">Resurrector</span>
           </h1>
           <div className="rounded-full border border-crimson/50 bg-crimson/10 px-3.5 py-1 text-xs font-semibold text-crimson shadow-glow-xs">
-            Version 1.0.0
+            Version 1.0.1
           </div>
           <p className="mt-2 max-w-md text-xs text-zinc-500">
             Automated bookmark watchdog and intelligent link recovery.

@@ -15,11 +15,18 @@
 
 import { LrError, ERROR_CODES } from '../util/errors.js';
 import { isInfraHost } from '../util/html.js';
+import { registrableDomain } from '../util/url.js';
+
+const SHARED_CERT_INFRA_PATTERN = /(?:cloudflaressl\.com|cloudflare\.com|fastly\.net|cloudfront\.net|herokuapp\.com|netlify\.app|vercel\.app|github\.io|akamaized\.net|azurewebsites\.net|appspot\.com|incapdns\.net|impervadns\.net)$/i;
 
 const PLATFORM_HOSTS = new Set([
   'reddit.com', 'news.ycombinator.com', 'hn.algolia.com', 'duckduckgo.com',
-  'old.reddit.com', 'np.reddit.com', 'redd.it',
+  'old.reddit.com', 'np.reddit.com', 'redd.it', 'en.wikipedia.org', 'wikipedia.org',
+  'api.github.com', 'github.com', 'youtube.com', 'youtu.be',
+  'twitter.com', 'x.com', 'facebook.com', 'instagram.com', 'tiktok.com',
 ]);
+
+const NON_SITE_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|svg|ico|css|js|mjs|ts|json|xml|html?|php|asp|jsp|mp4|webm|mp3|pdf|zip|tar|gz|exe|dmg)$/i;
 
 function hostOfUrl(value) {
   try {
@@ -29,12 +36,25 @@ function hostOfUrl(value) {
   }
 }
 
-/** Absolute URLs mentioned inside a text blob. */
+/** Absolute URLs and contextual bare domains mentioned inside a text blob. */
 function extractUrls(text) {
+  const raw = String(text ?? '');
   const found = [];
-  for (const match of String(text ?? '').matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) {
+  for (const match of raw.matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) {
     try {
       found.push(new URL(match[0].replace(/[.,;:!?)\]]+$/, '')));
+    } catch {
+      continue;
+    }
+  }
+  // Also extract bare domains (e.g. "moved to aniwave.to", "try example.org")
+  // when not part of an existing URL or file name.
+  const stripped = raw.replace(/https?:\/\/[^\s"'<>)\]]+/gi, ' ');
+  for (const match of stripped.matchAll(/\b([a-z0-9](?:[a-z0-9-]{1,40}[a-z0-9])?\.(?:com|org|net|io|tv|to|pw|cc|me|co|app|dev|xyz|info|site|online|club|gg|sx|is|sh|ai))\b/gi)) {
+    const candidate = match[1].toLowerCase();
+    if (NON_SITE_EXTENSIONS.test(candidate)) continue;
+    try {
+      found.push(new URL(`https://${candidate}/`));
     } catch {
       continue;
     }
@@ -68,33 +88,6 @@ function targetUrlsFromMention(mention) {
 
 export function createMentionsProvider({ fetcher, config }) {
   const sources = [
-    {
-      name: 'reddit',
-      async search(query) {
-        const url = `${config.mentions.reddit}?q=${encodeURIComponent(query)}&limit=10&sort=relevance`;
-        const response = await fetcher(url, {
-          timeoutMs: config.fetchTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-          headers: { accept: 'application/json' },
-        });
-        if (response.status === 429 || response.status === 403) {
-          throw new LrError(ERROR_CODES.RATE_LIMITED, 'Reddit refused the mention query.');
-        }
-        if (response.status !== 200) {
-          throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `Reddit mention lookup failed (HTTP ${response.status}).`);
-        }
-        const data = JSON.parse(String(response.body ?? '{}'));
-        return (data?.children ?? [])
-          .map((child) => child?.data)
-          .filter(Boolean)
-          .map((post) => ({
-            title: String(post.title ?? ''),
-            text: `${post.title ?? ''} ${post.selftext ?? ''} ${post.url_overridden_by_dest ?? ''}`.slice(0, 1200),
-            url: '',
-            provider: 'reddit',
-          }));
-      },
-    },
     {
       name: 'hacker-news',
       async search(query) {
@@ -142,6 +135,55 @@ export function createMentionsProvider({ fetcher, config }) {
           }));
       },
     },
+    {
+      name: 'github',
+      async search(query) {
+        const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=5`;
+        const response = await fetcher(url, {
+          timeoutMs: config.fetchTimeoutMs,
+          maxBytes: config.maxResponseBytes,
+          headers: { accept: 'application/vnd.github+json' },
+        });
+        if (response.status === 429 || response.status === 403) {
+          throw new LrError(ERROR_CODES.RATE_LIMITED, 'GitHub search rate-limited.');
+        }
+        if (response.status !== 200) {
+          throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `GitHub lookup failed (HTTP ${response.status}).`);
+        }
+        const data = JSON.parse(String(response.body ?? '{}'));
+        return (data?.items ?? [])
+          .filter(Boolean)
+          .map((repo) => ({
+            title: String(repo.full_name ?? repo.name ?? ''),
+            text: `${repo.full_name ?? ''} ${repo.description ?? ''} ${repo.homepage ?? ''}`.slice(0, 1200),
+            url: repo.homepage && /^https?:\/\//i.test(repo.homepage) ? repo.homepage : '',
+            provider: 'github',
+          }));
+      },
+    },
+    {
+      name: 'wikipedia',
+      async search(query) {
+        const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=1&srlimit=5`;
+        const response = await fetcher(url, {
+          timeoutMs: config.fetchTimeoutMs,
+          maxBytes: config.maxResponseBytes,
+          headers: { accept: 'application/json' },
+        });
+        if (response.status !== 200) {
+          throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `Wikipedia lookup failed (HTTP ${response.status}).`);
+        }
+        const data = JSON.parse(String(response.body ?? '{}'));
+        return (data?.query?.search ?? [])
+          .filter(Boolean)
+          .map((item) => ({
+            title: String(item.title ?? ''),
+            text: `${item.title ?? ''} ${String(item.snippet ?? '').replace(/<[^>]+>/g, ' ')}`.slice(0, 1200),
+            url: '',
+            provider: 'wikipedia',
+          }));
+      },
+    },
   ];
 
   return {
@@ -186,14 +228,59 @@ export function createMentionsProvider({ fetcher, config }) {
      * Queries built from the original site's identity: exact title plus a
      * "where does X live now" phrasing that forum posts use.
      */
-    buildQueries(identity) {
+    buildQueries(identity, originalUrl = '') {
       const queries = [];
       const title = (identity?.title ?? '').replace(/\s*[|–—-]\s*[^|–—-]{2,}$/, '').trim();
-      if (title && title.length >= 8) {
+      const host = hostOfUrl(originalUrl);
+      const brand = host ? host.split('.')[0] : '';
+
+      if (title && title.length >= 3) {
         queries.push(`"${title}" new website`);
         queries.push(`"${title}" moved to`);
       }
-      return queries.slice(0, 2);
+      if (brand && brand.length >= 3 && brand.toLowerCase() !== title.toLowerCase()) {
+        queries.push(`${brand} new domain OR moved to`);
+      }
+      if (host && queries.length < 3) {
+        queries.push(`"${host}" new site OR rebranded`);
+      }
+      return queries.slice(0, 3);
+    },
+
+    /**
+     * Queries public TLS Certificate Transparency logs (crt.sh) for sibling
+     * domains that share a certificate with the dead domain.
+     */
+    async lookupCertSiblings(domain) {
+      const targetReg = registrableDomain(String(domain || '').toLowerCase());
+      if (!targetReg || /\.(?:example|invalid|test|localhost|local)$/i.test(targetReg)) return [];
+      try {
+        const url = `https://crt.sh/?q=${encodeURIComponent(targetReg)}&output=json`;
+        const response = await fetcher(url, {
+          timeoutMs: Math.min(config.fetchTimeoutMs ?? 5000, 5000),
+          maxBytes: Math.min(config.maxResponseBytes ?? 2 * 1024 * 1024, 1024 * 1024),
+          headers: { accept: 'application/json' },
+        });
+        if (response.status !== 200) return [];
+        const rows = JSON.parse(String(response.body ?? '[]'));
+        if (!Array.isArray(rows)) return [];
+        const siblings = new Map();
+        for (const row of rows.slice(0, 40)) {
+          for (const rawLine of String(row?.name_value ?? '').split(/\s+/)) {
+            const cleanHost = rawLine.trim().toLowerCase().replace(/^\*\./, '');
+            if (!cleanHost || cleanHost.includes('*') || !cleanHost.includes('.')) continue;
+            if (isPlatformHost(cleanHost) || isInfraHost(cleanHost) || SHARED_CERT_INFRA_PATTERN.test(cleanHost)) continue;
+            const reg = registrableDomain(cleanHost);
+            if (!reg || reg === targetReg || siblings.has(reg)) continue;
+            siblings.set(reg, `https://${reg}/`);
+            if (siblings.size >= 4) break;
+          }
+          if (siblings.size >= 4) break;
+        }
+        return [...siblings.values()];
+      } catch {
+        return [];
+      }
     },
   };
 }

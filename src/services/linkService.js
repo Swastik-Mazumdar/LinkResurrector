@@ -15,6 +15,7 @@
  */
 
 import { getBackendHealth, resurrectUrl } from './backend.js';
+import { autoCategorizeLink, sanitizeCategoryLabel } from './categorizer.js';
 
 const LINKS_KEY = 'lr_links';
 const SETTINGS_KEY = 'lr_settings';
@@ -22,7 +23,19 @@ const SETTINGS_KEY = 'lr_settings';
 /** Default cadence for the autonomous auto-check sweep (matches Chrome alarms). */
 export const AUTO_CHECK_INTERVAL_MINUTES = 30;
 export const AUTO_SYNC_LABEL = `Auto-Sync: Every ${AUTO_CHECK_INTERVAL_MINUTES}m`;
-export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal', 'Other', 'Uncategorized'];
+export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal', 'Development', 'News', 'Shopping', 'Finance', 'Social', 'Other', 'Uncategorized'];
+
+export const DEFAULT_SETTINGS = {
+  monitoring: true,
+  theme: 'dark',
+  wallpaper: {
+    kind: 'none',
+    mimeType: '',
+    fileName: '',
+    snapshotDataUrl: '',
+    updatedAt: null,
+  },
+};
 
 const chromeStorage =
   typeof chrome !== 'undefined' ? chrome?.storage?.local : undefined;
@@ -42,7 +55,7 @@ const CHECK_STALE_MS = 15 * 60_000;
 /* ------------------------------------------------------------------ */
 
 let memoryLinks = null;
-let memorySettings = { monitoring: true };
+let memorySettings = structuredClone(DEFAULT_SETTINGS);
 
 async function readStore(key) {
   if (isExtensionEnv) {
@@ -137,7 +150,7 @@ export async function getLinks() {
  * (or the next background alarm) resolves them automatically.
  * Accepts { url, title?, status?, statusCode? }.
  */
-export async function addLink({ url, title, category = 'Uncategorized', status = 'checking', statusCode = null }) {
+export async function addLink({ url, title, category = 'Auto', status = 'checking', statusCode = null }) {
   if (!url || typeof url !== 'string') throw new Error('addLink: "url" is required');
   if (url.length > 2048) throw new Error('addLink: URL exceeds maximum length (2048 characters).');
 
@@ -158,11 +171,23 @@ export async function addLink({ url, title, category = 'Uncategorized', status =
 
   const sanitizedTitle = title ? String(title).trim().slice(0, 300) : normalizedUrl;
 
+  let resolvedCategory = sanitizeCategoryLabel(category);
+  let autoCategorized = false;
+  if (!category || category === 'Auto' || category === 'Uncategorized' || !resolvedCategory) {
+    const auto = await autoCategorizeLink({
+      url: normalizedUrl,
+      title: sanitizedTitle,
+    });
+    resolvedCategory = auto.category || 'Personal';
+    autoCategorized = true;
+  }
+
   const link = {
     id: uid(),
     title: sanitizedTitle || normalizedUrl,
     url: normalizedUrl,
-    category: LINK_CATEGORIES.includes(category) ? category : 'Uncategorized',
+    category: resolvedCategory,
+    autoCategorized,
     status,
     statusCode,
     addedAt: Date.now(),
@@ -207,14 +232,49 @@ export async function updateLink(id, patch) {
 /* Settings API                                                        */
 /* ------------------------------------------------------------------ */
 
+function sanitizeWallpaperMeta(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SETTINGS.wallpaper };
+  }
+  const kind = ['none', 'image', 'video'].includes(raw.kind) ? raw.kind : 'none';
+  const snapshotDataUrl =
+    typeof raw.snapshotDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(raw.snapshotDataUrl)
+      ? raw.snapshotDataUrl
+      : '';
+  return {
+    kind,
+    mimeType: String(raw.mimeType || '').slice(0, 60),
+    fileName: String(raw.fileName || '').replace(/[\x00-\x1f<>]/g, '').slice(0, 120),
+    snapshotDataUrl,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : null,
+  };
+}
+
 export async function getSettings() {
   const stored = await readStore(SETTINGS_KEY);
-  return { monitoring: true, ...(stored ?? {}) };
+  const raw = stored && typeof stored === 'object' ? stored : {};
+  return {
+    monitoring: raw.monitoring !== false,
+    theme: raw.theme === 'light' ? 'light' : 'dark',
+    wallpaper: sanitizeWallpaperMeta(raw.wallpaper),
+  };
 }
 
 export async function setMonitoring(enabled) {
-  const settings = await getSettings();
-  const next = { ...settings, monitoring: Boolean(enabled) };
+  return updateSettings({ monitoring: Boolean(enabled) });
+}
+
+export async function updateSettings(patch = {}) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('Invalid settings patch.');
+  }
+  const current = await getSettings();
+  const next = { ...current };
+
+  if ('monitoring' in patch) next.monitoring = Boolean(patch.monitoring);
+  if ('theme' in patch) next.theme = patch.theme === 'light' ? 'light' : 'dark';
+  if ('wallpaper' in patch) next.wallpaper = sanitizeWallpaperMeta(patch.wallpaper);
+
   await writeStore(SETTINGS_KEY, next);
   return next;
 }
@@ -287,8 +347,21 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
         onUpdate?.(updated ?? { ...link, ...phasePatch });
       },
     });
-    const updated = await updateLink(link.id, { ...resultToLinkPatch(result), prevStatus: null });
-    onUpdate?.(updated ?? { ...link, ...resultToLinkPatch(result) });
+    const basePatch = { ...resultToLinkPatch(result), prevStatus: null };
+    if (link.autoCategorized || !link.category || link.category === 'Uncategorized') {
+      try {
+        const refined = await autoCategorizeLink({
+          url: basePatch.successorUrl || link.url,
+          title: link.title,
+        });
+        if (refined?.category) {
+          basePatch.category = refined.category;
+          basePatch.autoCategorized = true;
+        }
+      } catch {}
+    }
+    const updated = await updateLink(link.id, basePatch);
+    onUpdate?.(updated ?? { ...link, ...basePatch });
     return updated;
   } catch (error) {
     const patch = {
@@ -312,6 +385,24 @@ export async function checkAllLinks({ onUpdate, onProgress } = {}) {
   const links = await getLinks();
   for (const link of links) await checkLinkById(link.id, { onUpdate, onProgress });
   return getLinks();
+}
+
+/** Auto-categorizes all saved links (or only Uncategorized ones when onlyUncategorized=true). */
+export async function recategorizeVault({ onlyUncategorized = false } = {}) {
+  const links = await getLinks();
+  let updatedCount = 0;
+  for (const link of links) {
+    if (onlyUncategorized && link.category && link.category !== 'Uncategorized') continue;
+    const res = await autoCategorizeLink({
+      url: link.successorUrl || link.url,
+      title: link.title,
+    });
+    if (res?.category && res.category !== link.category) {
+      await updateLink(link.id, { category: res.category, autoCategorized: true });
+      updatedCount += 1;
+    }
+  }
+  return { updatedCount, links: await getLinks() };
 }
 
 /* ------------------------------------------------------------------ */

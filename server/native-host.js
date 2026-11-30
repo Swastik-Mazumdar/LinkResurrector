@@ -61,7 +61,7 @@ async function handle(message) {
   diag('request', { type: message?.type ?? null });
   try {
     if (message.type === 'health') {
-      send({ requestId, type: 'done', result: { ok: true, runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
+      send({ requestId, type: 'done', result: { ok: true, version: '1.0.1', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
       return;
     }
     const url = validUrl(message.url);
@@ -106,9 +106,10 @@ async function handle(message) {
       if (releaseLock) await releaseLock();
     }
   } catch (error) {
-    logger.error('native request failed', { requestId, code: error?.code ?? 'INTERNAL_SERVER_ERROR', message: error?.message });
+    const safeMsg = String(error?.message ?? 'Recovery failed.');
+    logger.error('native request failed', { requestId, code: error?.code ?? 'INTERNAL_SERVER_ERROR', message: safeMsg });
     diag('error-reply', { code: error?.code ?? 'INTERNAL_SERVER_ERROR' });
-    send({ requestId, type: 'error', error: { code: error?.code ?? 'INTERNAL_SERVER_ERROR', message: String(error?.message ?? 'Recovery failed.').slice(0, 500) } });
+    send({ requestId, type: 'error', error: { code: error?.code ?? 'INTERNAL_SERVER_ERROR', message: safeMsg.slice(0, 500) } });
   }
 }
 

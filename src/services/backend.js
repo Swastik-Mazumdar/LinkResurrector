@@ -1,14 +1,92 @@
-/** Client for the on-device Chrome Native Messaging recovery helper. */
+/**
+ * Client for LinkResurrector's recovery engine.
+ *
+ * Seamless 3-tier execution order (zero terminal installation required!):
+ *   1. Chrome Native Messaging (`com.linkresurrector.native`) when installed
+ *   2. Auto-started local daemon (`http://127.0.0.1:8787`) when running
+ *   3. Built-in Standalone Extension Engine (`browserEngine.js`) running natively
+ *      inside Chrome MV3 — works out-of-the-box with just the packed extension!
+ */
+
+import { getBrowserEngine } from './browserEngine.js';
 
 export const NATIVE_HOST_NAME = 'com.linkresurrector.native';
+export const DAEMON_BASE_URL = 'http://127.0.0.1:8787';
+const ENGINE_VERSION = '1.0.1';
 const REQUEST_TIMEOUT_MS = 180_000;
 
-export function getBackendHealth() {
-  return requestNative('health');
+let daemonDownUntil = 0;
+let cachedNativeCurrent = null;
+
+function isRealExtensionContext() {
+  return typeof chrome !== 'undefined' && typeof chrome?.runtime?.id === 'string' && chrome.runtime.id.length > 0;
 }
 
-export function verifyUrl(url) {
-  return requestNative('verify', { url });
+async function isNativeCurrent() {
+  if (!isRealExtensionContext()) return true;
+  if (cachedNativeCurrent !== null) return cachedNativeCurrent;
+  try {
+    const h = await requestNative('health');
+    cachedNativeCurrent = Boolean(h?.ok && h?.version === ENGINE_VERSION);
+  } catch {
+    cachedNativeCurrent = false;
+  }
+  return cachedNativeCurrent;
+}
+
+async function isDaemonAvailable() {
+  if (typeof globalThis.fetch !== 'function') return false;
+  if (Date.now() < daemonDownUntil) return false;
+  try {
+    const d = await daemonHealth();
+    if (d?.ok && (!isRealExtensionContext() || d?.version === ENGINE_VERSION)) return true;
+  } catch {}
+  daemonDownUntil = Date.now() + 30_000;
+  return false;
+}
+
+function canUseBuiltInEngine() {
+  return typeof globalThis.fetch === 'function' && (
+    (typeof chrome !== 'undefined' && Boolean(chrome?.runtime?.id)) ||
+    typeof window !== 'undefined'
+  );
+}
+
+export async function getBackendHealth() {
+  try {
+    const native = await requestNative('health');
+    if (!isRealExtensionContext() || native?.version === ENGINE_VERSION) {
+      return native;
+    }
+    cachedNativeCurrent = false;
+  } catch (nativeErr) {
+    if (!isFallbackEligible(nativeErr)) throw nativeErr;
+  }
+  if (await isDaemonAvailable()) {
+    const daemon = await daemonHealth().catch(() => null);
+    if (daemon?.ok && (!isRealExtensionContext() || daemon?.version === ENGINE_VERSION)) return daemon;
+  }
+  if (canUseBuiltInEngine()) {
+    return getBrowserEngine().health();
+  }
+  throw new Error('Recovery engine is unavailable.');
+}
+
+export async function verifyUrl(url) {
+  try {
+    return await requestNative('verify', { url });
+  } catch (nativeErr) {
+    if (!isFallbackEligible(nativeErr)) throw nativeErr;
+    if (await isDaemonAvailable()) {
+      try {
+        return await daemonPost('/api/verify', { url });
+      } catch {}
+    }
+    if (canUseBuiltInEngine()) {
+      return getBrowserEngine().verify(url);
+    }
+    throw nativeErr;
+  }
 }
 
 const RECOVERY_LOCK_NAME = 'linkresurrector-recovery';
@@ -16,7 +94,7 @@ const RECOVERY_LOCK_NAME = 'linkresurrector-recovery';
 let inProcessQueue = Promise.resolve();
 
 /**
- * Runs recovery on the user's computer and forwards actual engine phases.
+ * Runs recovery and forwards actual engine phases.
  *
  * Uses in-process promise chaining plus a Web Lock (across extension contexts)
  * so concurrent recoveries queue cleanly instead of colliding.
@@ -32,18 +110,172 @@ export function resurrectUrl(url, { onProgress = () => {}, titleHint } = {}) {
   return result;
 }
 
-/** Bounded retry for the remaining cross-process case (e.g. two browsers or helper race). */
+/** Bounded retry for cross-process races, falling back to daemon or built-in engine seamlessly. */
 async function resurrectWithRetry(url, { onProgress, titleHint }) {
   const MAX_ATTEMPTS = 60;
   const RETRY_DELAY_MS = 1500;
+  const payload = { url, titleHint };
+
+  if (isRealExtensionContext() && !(await isNativeCurrent())) {
+    if (await isDaemonAvailable()) {
+      try {
+        return await daemonRecover(url, { onProgress, titleHint });
+      } catch (daemonErr) {
+        if (daemonErr?.code && daemonErr.code !== 'DAEMON_UNAVAILABLE') {
+          throw daemonErr;
+        }
+      }
+    }
+    if (canUseBuiltInEngine()) {
+      return await getBrowserEngine().recover(url, {
+        titleHint,
+        onProgress: (event) => onProgress({ phase: event.phase, detail: event.detail, ts: Date.now() }),
+      });
+    }
+  }
+
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await requestNative('recover', { url, titleHint }, onProgress);
+      return await requestNative('recover', payload, onProgress);
     } catch (error) {
+      if (isFallbackEligible(error)) {
+        if (await isDaemonAvailable()) {
+          try {
+            return await daemonRecover(url, { onProgress, titleHint });
+          } catch (daemonErr) {
+            if (daemonErr?.code === 'RATE_LIMITED' && attempt < MAX_ATTEMPTS) {
+              await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+              continue;
+            }
+            if (daemonErr?.code && daemonErr.code !== 'DAEMON_UNAVAILABLE') {
+              throw daemonErr;
+            }
+          }
+        }
+        if (canUseBuiltInEngine()) {
+          return await getBrowserEngine().recover(url, {
+            titleHint,
+            onProgress: (event) => onProgress({ phase: event.phase, detail: event.detail, ts: Date.now() }),
+          });
+        }
+        throw error;
+      }
       if (error?.code !== 'RATE_LIMITED' || attempt >= MAX_ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
+}
+
+function isFallbackEligible(error) {
+  return (
+    typeof globalThis.fetch === 'function' &&
+    (error?.code === 'NATIVE_HELPER_UNAVAILABLE' || error?.code === 'NATIVE_HELPER_DISCONNECTED')
+  );
+}
+
+async function daemonHealth() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 350);
+  try {
+    const res = await fetch(`${DAEMON_BASE_URL}/api/health`, { signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function daemonPost(path, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  let res;
+  try {
+    res = await fetch(`${DAEMON_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    const unavailable = new Error('Local recovery daemon is unreachable.');
+    unavailable.code = 'DAEMON_UNAVAILABLE';
+    unavailable.cause = err;
+    throw unavailable;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `Daemon returned HTTP ${res.status}`);
+    err.code = data?.error?.code || (res.status === 429 ? 'RATE_LIMITED' : 'INTERNAL_SERVER_ERROR');
+    throw err;
+  }
+  return data;
+}
+
+async function daemonRecover(url, { onProgress, titleHint }) {
+  const started = await daemonPost('/api/resurrect', { url, titleHint });
+  const jobId = started?.jobId;
+  if (!jobId) {
+    const err = new Error('Daemon did not return a jobId.');
+    err.code = 'DAEMON_UNAVAILABLE';
+    throw err;
+  }
+
+  const sseRes = await fetch(`${DAEMON_BASE_URL}/api/resurrect/${encodeURIComponent(jobId)}/events`, {
+    headers: { accept: 'text/event-stream' },
+  });
+
+  if (sseRes.ok && sseRes.body?.getReader) {
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() ?? '';
+      for (const chunk of parts) {
+        const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) continue;
+        let frame;
+        try {
+          frame = JSON.parse(line.slice(6));
+        } catch {
+          continue;
+        }
+        if (frame.type === 'progress') {
+          onProgress({ phase: frame.phase, detail: frame.detail, ts: Date.now() });
+        } else if (frame.type === 'done') {
+          return frame.result;
+        } else if (frame.type === 'error') {
+          const err = new Error(frame.error?.message || 'Daemon recovery failed.');
+          err.code = frame.error?.code || 'INTERNAL_SERVER_ERROR';
+          throw err;
+        }
+      }
+    }
+  }
+
+  // Polling fallback if streaming body wasn't readable
+  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${DAEMON_BASE_URL}/api/resurrect/${encodeURIComponent(jobId)}`);
+    const job = await res.json();
+    if (job.status === 'completed' && job.result) return job.result;
+    if (job.status === 'failed') {
+      const err = new Error(job.error?.message || 'Daemon recovery failed.');
+      err.code = job.error?.code || 'INTERNAL_SERVER_ERROR';
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  const timeoutErr = new Error('The local recovery daemon took too long to respond.');
+  timeoutErr.code = 'CONNECTION_TIMEOUT';
+  throw timeoutErr;
 }
 
 function requestNative(type, payload = {}, onProgress = () => {}) {

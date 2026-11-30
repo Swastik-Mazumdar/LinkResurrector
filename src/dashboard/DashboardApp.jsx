@@ -4,6 +4,7 @@ import Sidebar from './Sidebar.jsx';
 import LinksView from './LinksView.jsx';
 import AboutView from './AboutView.jsx';
 import ResurrectorView from './ResurrectorView.jsx';
+import SettingsView from './SettingsView.jsx';
 import Toast from '../components/Toast.jsx';
 import Icon from '../components/Icon.jsx';
 import {
@@ -11,8 +12,10 @@ import {
   checkAllLinks,
   deleteLink,
   getLinks,
+  getSettings,
   updateLink,
 } from '../services/linkService.js';
+import { applyThemeToDocument, loadWallpaperMedia } from '../services/appearanceService.js';
 import { countByStatus } from '../lib/format.js';
 
 const VIEW_META = {
@@ -36,24 +39,62 @@ const VIEW_META = {
     title: 'About',
     subtitle: '',
   },
+  settings: {
+    title: 'Settings',
+    subtitle: '',
+  },
   resurrector: {
     title: 'Link Resurrector',
     subtitle: 'Follow verified migrations across generations and review their evidence.',
   },
 };
 
+function getInitialView() {
+  try {
+    const hash = window.location.hash.replace('#', '');
+    if (hash && VIEW_META[hash]) return hash;
+  } catch {}
+  return 'overview';
+}
+
 export default function DashboardApp() {
-  const [view, setView] = useState('overview');
+  const [view, setView] = useState(getInitialView);
   const [links, setLinks] = useState([]);
+  const [theme, setThemeState] = useState('dark');
+  const [wallpaper, setWallpaper] = useState({ kind: 'none', mediaUrl: '', snapshotDataUrl: '' });
   const [toast, setToast] = useState(null);
   const [sweeping, setSweeping] = useState(false);
   const sweepLock = useRef(false);
+  const objectUrlRef = useRef(null);
+
+  const refreshAppearance = useCallback(async () => {
+    try {
+      const s = await getSettings();
+      setThemeState(s.theme || 'dark');
+      applyThemeToDocument(s.theme || 'dark');
+      const media = await loadWallpaperMedia();
+      if (objectUrlRef.current && objectUrlRef.current !== media.mediaUrl) {
+        try { URL.revokeObjectURL(objectUrlRef.current); } catch {}
+        objectUrlRef.current = null;
+      }
+      if (media.isObjectUrl && media.mediaUrl) {
+        objectUrlRef.current = media.mediaUrl;
+      }
+      setWallpaper(media);
+    } catch {}
+  }, []);
 
   useEffect(() => {
     getLinks()
       .then(setLinks)
       .catch(() => {});
-  }, []);
+    refreshAppearance();
+    return () => {
+      if (objectUrlRef.current) {
+        try { URL.revokeObjectURL(objectUrlRef.current); } catch {}
+      }
+    };
+  }, [refreshAppearance]);
 
   // The background sweep and the popup write recovery results to storage.
   // Without this listener an open dashboard kept showing pre-check statuses
@@ -61,13 +102,18 @@ export default function DashboardApp() {
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return undefined;
     const onChanged = (changes, area) => {
-      if (area === 'local' && Array.isArray(changes?.lr_links?.newValue)) {
-        setLinks(changes.lr_links.newValue);
+      if (area === 'local') {
+        if (Array.isArray(changes?.lr_links?.newValue)) {
+          setLinks(changes.lr_links.newValue);
+        }
+        if (changes?.lr_settings?.newValue) {
+          void refreshAppearance();
+        }
       }
     };
     chrome.storage.onChanged.addListener(onChanged);
     return () => chrome.storage.onChanged.removeListener(onChanged);
-  }, []);
+  }, [refreshAppearance]);
 
   const flash = useCallback((message, tone = 'default') => {
     setToast({ id: Date.now(), message, tone });
@@ -121,18 +167,52 @@ export default function DashboardApp() {
 
   const counts = countByStatus(links);
   const deadCount = counts.dead;
-  const meta = VIEW_META[view];
+  const meta = VIEW_META[view] || VIEW_META.overview;
   const isAbout = view === 'about';
   const isResurrector = view === 'resurrector';
+  const isSettings = view === 'settings';
+  const hasWallpaper = wallpaper.kind !== 'none' && Boolean(wallpaper.mediaUrl || wallpaper.snapshotDataUrl);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-obsidian text-frost">
+    <div className={`relative flex h-screen overflow-hidden bg-obsidian text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+      {/* Wallpaper background layer (Image or Live Video) */}
+      {hasWallpaper && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          {wallpaper.kind === 'video' && wallpaper.mediaUrl && wallpaper.isObjectUrl !== false ? (
+            <video
+              key={wallpaper.mediaUrl}
+              src={wallpaper.mediaUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <img
+              src={wallpaper.mediaUrl || wallpaper.snapshotDataUrl}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div
+            className={`absolute inset-0 ${
+              theme === 'light'
+                ? 'bg-white/65 backdrop-blur-[2px]'
+                : 'bg-black/60 backdrop-blur-[2px]'
+            }`}
+          />
+        </div>
+      )}
+
       {/* Ambient crimson glow */}
-      <div className="pointer-events-none fixed -top-40 right-0 h-96 w-[38rem] rounded-full bg-crimson/[0.06] blur-3xl" />
+      <div className="pointer-events-none fixed -top-40 right-0 z-0 h-96 w-[38rem] rounded-full bg-crimson/[0.06] blur-3xl" />
 
-      <Sidebar view={view} onNavigate={setView} deadCount={deadCount} />
+      <div className="relative z-10 flex h-full">
+        <Sidebar view={view} onNavigate={setView} deadCount={deadCount} />
+      </div>
 
-      <main className="relative flex-1 overflow-y-auto">
+      <main className="relative z-10 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-5xl px-8 py-8">
           {/* View header */}
           <motion.header
@@ -147,7 +227,7 @@ export default function DashboardApp() {
               </h1>
               {meta.subtitle && <p className="mt-0.5 text-sm text-zinc-500">{meta.subtitle}</p>}
             </div>
-            {!isAbout && !isResurrector && (
+            {!isAbout && !isResurrector && !isSettings && (
               <div className="flex items-center gap-2">
                 {/* Auto-sync cadence indicator */}
                 <motion.span
@@ -167,7 +247,7 @@ export default function DashboardApp() {
                 </motion.span>
 
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-medium text-zinc-500">
-                  v1.0.0
+                  v1.0.1
                 </span>
                 <motion.button
                   type="button"
@@ -203,6 +283,12 @@ export default function DashboardApp() {
             >
               {isAbout ? (
                 <AboutView />
+              ) : isSettings ? (
+                <SettingsView
+                  onFlash={flash}
+                  onSettingsChange={refreshAppearance}
+                  onVaultChange={setLinks}
+                />
               ) : isResurrector ? (
                 <ResurrectorView onSaved={setLinks} />
               ) : (

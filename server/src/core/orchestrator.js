@@ -205,8 +205,9 @@ export function createOrchestrator(deps) {
       }
 
       // ---- Historical evidence for this generation -----------------------
-      // An error-page/parked identity is noise — never seed comparisons with it.
-      let identityForNext = health.suspect ? null : (health.identity ?? originalIdentity);
+      // An error-page, parked-domain, or cross-domain redirect's destination
+      // identity belongs to the target, not the original URL — never seed comparisons with it.
+      let identityForNext = (health.suspect || health.crossDomainRedirect) ? originalIdentity : (health.identity ?? originalIdentity);
       let snapshotsInfo = { available: false, snapshots: [] };
 
       if (!visitedUrls.has(`wayback:${currentUrl}`)) {
@@ -293,6 +294,11 @@ export function createOrchestrator(deps) {
           originalIdentity = extracted.identity;
           identityForNext = originalIdentity;
         }
+        if (options._context && extracted.candidates?.length) {
+          for (const c of extracted.candidates.slice(0, 4)) {
+            if (c.context) options._context.snippets.push(c.context);
+          }
+        }
 
         for (const candidate of extracted.candidates) {
           // When the original is alive and redirects elsewhere, the live
@@ -347,13 +353,13 @@ export function createOrchestrator(deps) {
         warnings.push('No search-provider credentials configured — discovery coverage is reduced (Wayback + redirects only).');
       }
 
-      // 4. Public web mentions (forums + open web) — official key-free APIs.
-      //    A forum post saying "X moved to Y" is real-world evidence; the
-      //    target still has to pass the same verification gates.
-      if (mentions && identityForNext != null) {
-        const mentionQueries = mentions.buildQueries(identityForNext);
+      // 4. Public web mentions (forums + open web + DuckDuckGo HTML + Wikipedia) — key-free.
+      //    A forum post or search result saying "X moved to Y" is real-world evidence;
+      //    every target still has to pass the same verification + identity gates.
+      if (mentions) {
+        const mentionQueries = mentions.buildQueries(identityForNext, currentUrl);
         if (mentionQueries.length > 0 && Date.now() - startedAt < config.timeBudgetMs) {
-          emit('extracting_evidence', 'querying public web mentions (forums)');
+          emit('extracting_evidence', 'querying public APIs (HN, Wikipedia, GitHub)');
           for (const query of mentionQueries) {
             try {
               const mentionResult = await mentions.search(query);
@@ -372,6 +378,55 @@ export function createOrchestrator(deps) {
             } catch (error) {
               warnings.push(`Web-mention lookup failed (${query}): ${error.message}`);
             }
+          }
+        }
+
+        // 5. Public TLS Certificate Transparency sibling-domain discovery (crt.sh)
+        if (typeof mentions.lookupCertSiblings === 'function' && generation === 0 && Date.now() - startedAt < config.timeBudgetMs) {
+          const certSiblings = await mentions.lookupCertSiblings(currentRegistrable);
+          for (const siblingUrl of certSiblings) {
+            if (registrableDomain(hostOf(siblingUrl)) === currentRegistrable) continue;
+            addCandidate(candidates, {
+              url: siblingUrl,
+              source: 'web_mention',
+              context: `TLS certificate sibling (crt.sh) for ${currentRegistrable}`,
+            });
+            evidenceForCurrent.push({
+              type: 'web_mention',
+              detail: `TLS cert SAN shares ${hostOf(siblingUrl)} with ${currentRegistrable}`,
+            });
+          }
+        }
+      }
+
+      // 6. Verified same-brand alternate TLD probing (strictly gated on historical title)
+      if (
+        generation === 0 &&
+        !liveRedirectTarget &&
+        identityForNext?.title &&
+        candidates.size < 4 &&
+        currentRegistrable &&
+        !/\.(?:example|invalid|test|localhost|local)$/i.test(currentRegistrable) &&
+        !isInfraHost(currentRegistrable)
+      ) {
+        const dotIdx = currentRegistrable.indexOf('.');
+        const brand = dotIdx > 0 ? currentRegistrable.slice(0, dotIdx) : '';
+        const currentTld = dotIdx > 0 ? currentRegistrable.slice(dotIdx) : '';
+        if (brand.length >= 4) {
+          const altTlds = ['.com', '.org', '.net', '.io', '.tv', '.pw', '.to']
+            .filter((tld) => tld !== currentTld)
+            .slice(0, 4);
+          for (const tld of altTlds) {
+            const altUrl = `https://${brand}${tld}/`;
+            addCandidate(candidates, {
+              url: altUrl,
+              source: 'web_mention',
+              context: `Same-brand alternate TLD probe (${brand}${tld})`,
+            });
+            evidenceForCurrent.push({
+              type: 'web_mention',
+              detail: `Same-brand alternate TLD ${brand}${tld}`,
+            });
           }
         }
       }
@@ -598,11 +653,17 @@ export function createOrchestrator(deps) {
       const statusCode = Date.now() - startedAt > config.timeBudgetMs && status === 'completed'
         ? 'partial'
         : status;
-      emitBase({
-        phase: statusCode === 'completed' ? 'completed' : statusCode,
-        detail: finalResult?.url ?? 'no verified successor',
-        ts: Date.now(),
-      });
+      if (options._context) {
+        options._context.originalIdentity = originalIdentity;
+        options._context.visitedDomains = visitedDomains;
+      }
+      if (!options._deferTerminalEmit) {
+        emitBase({
+          phase: statusCode === 'completed' ? 'completed' : statusCode,
+          detail: finalResult?.url ?? 'no verified successor',
+          ts: Date.now(),
+        });
+      }
       return {
         status: statusCode,
         originalUrl,
@@ -661,8 +722,18 @@ export function createOrchestrator(deps) {
    */
   return async function investigate(originalUrl, options = {}) {
     const startedAt = Date.now();
-    const primary = await investigateLinear(originalUrl, { ...options, _startedAt: startedAt });
-    if (primary.status === 'completed' && primary.originalStatus?.reachable && !primary.finalResult) return primary;
+    const primary = await investigateLinear(originalUrl, {
+      ...options,
+      _startedAt: startedAt,
+    });
+
+    if (primary.status === 'completed' && primary.originalStatus?.reachable && !primary.finalResult) {
+      return {
+        ...primary,
+        pipelineMode: 'standard-3-step',
+        totalSteps: 3,
+      };
+    }
 
     const chainUrls = new Set(primary.migrationChain.map((node) => node.url));
     const alternatives = (primary.candidates ?? [])
@@ -690,6 +761,7 @@ export function createOrchestrator(deps) {
       const branch = await investigateLinear(candidate.url, {
         titleHint: candidate.titleHint ?? options.titleHint,
         _startedAt: startedAt,
+        _deferTerminalEmit: true,
       });
       const edgeVerified = candidate.status === 'verified' && candidate.score >= config.minConfidenceVerified;
       let branchFinal = branch.finalResult;
@@ -747,7 +819,12 @@ export function createOrchestrator(deps) {
     if (alternatives.length > branchesRun && branchesRun >= (config.maxAlternativeBranches ?? 3)) {
       best = { ...best, warnings: [...best.warnings, `Alternative investigation limit reached (${config.maxAlternativeBranches ?? 3} branches).`] };
     }
-    return best;
+
+    return {
+      ...best,
+      pipelineMode: 'standard-3-step',
+      totalSteps: 3,
+    };
   };
 }
 

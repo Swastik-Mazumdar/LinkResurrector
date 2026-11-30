@@ -48,6 +48,14 @@ const num = (value, fallback) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+export const PINNED_EXTENSION_ID = 'delpoelopfijifinemddekmakbkaijgb';
+export const DEFAULT_ALLOWED_EXTENSION_ORIGIN = `chrome-extension://${PINNED_EXTENSION_ID}`;
+
+const configuredOrigins = (process.env.LR_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 export const config = {
   port: num('PORT', 8787),
   host: process.env.HOST || '127.0.0.1',
@@ -78,10 +86,9 @@ export const config = {
   rateLimitMax: num('LR_RATE_MAX', 20),
   maxBodyBytes: num('LR_MAX_BODY_BYTES', 16 * 1024),
   maxConcurrentJobs: num('LR_MAX_CONCURRENT_JOBS', 2),
-  allowedOrigins: (process.env.LR_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  allowedOrigins: configuredOrigins.length > 0
+    ? [...new Set([...configuredOrigins, DEFAULT_ALLOWED_EXTENSION_ORIGIN])]
+    : [DEFAULT_ALLOWED_EXTENSION_ORIGIN],
 
   /* Internet Archive (Phase 4) */
   wayback: {

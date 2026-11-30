@@ -48,12 +48,18 @@ export function createSafeFetch(overrides = {}) {
     const maxRedirects = options.maxRedirects ?? overrides.maxRedirects ?? 8;
     const method = (options.method ?? 'GET').toUpperCase();
     const allowPrivate = options.allowPrivateForTesting ?? false;
+    let requestBody = options.body !== undefined && options.body !== null
+      ? (Buffer.isBuffer(options.body) ? options.body : Buffer.from(String(options.body), 'utf8'))
+      : null;
 
     const started = Date.now();
     const chain = [];
     const visited = new Set();
     let current = parseAndValidateUrl(String(rawUrl));
     let requestHeaders = buildHeaders(current, options.headers);
+    if (requestBody && !requestHeaders['content-length'] && !requestHeaders['Content-Length']) {
+      requestHeaders['content-length'] = String(requestBody.length);
+    }
     let response = null;
 
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
@@ -69,6 +75,7 @@ export function createSafeFetch(overrides = {}) {
       response = await rawRequest(current, {
         method,
         headers: requestHeaders,
+        body: requestBody,
         timeoutMs,
         maxBytes,
         truncateOnOverflow,
@@ -115,6 +122,9 @@ export function createSafeFetch(overrides = {}) {
         }
         if (current.origin !== next.origin) {
           requestHeaders = stripCredentialHeaders(buildHeaders(next, requestHeaders));
+          requestBody = null;
+          delete requestHeaders['content-length'];
+          delete requestHeaders['Content-Length'];
         } else {
           requestHeaders = buildHeaders(next, requestHeaders);
         }
@@ -255,7 +265,7 @@ function safeLookupFactory(allowPrivate, dnsModule) {
   };
 }
 
-function rawRequest(url, { method, headers, timeoutMs, maxBytes, truncateOnOverflow, allowPrivate, dnsModule }) {
+function rawRequest(url, { method, headers, body = null, timeoutMs, maxBytes, truncateOnOverflow, allowPrivate, dnsModule }) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === 'https:' ? https : http;
     const agent = new transport.Agent({
@@ -357,6 +367,9 @@ function rawRequest(url, { method, headers, timeoutMs, maxBytes, truncateOnOverf
       reject(mapNetworkError(error));
     });
 
+    if (body && body.length > 0 && method !== 'GET' && method !== 'HEAD') {
+      request.write(body);
+    }
     request.end();
   });
 }
