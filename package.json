@@ -11,7 +11,8 @@
     "setup": "node server/install.mjs",
     "test": "node --test test/",
     "test:engine": "node --test server/test/",
-    "package": "vite build && (cd dist && zip -r ../LinkResurrector-v1.0.1.zip .)",
+    "pack:crx": "node scripts/pack-crx3.mjs",
+    "package": "vite build && node scripts/pack-crx3.mjs && (cd dist && zip -r ../LinkResurrector-v1.0.1.zip .) && (cd .. && zip -r LinkResurrector-release-v1.0.1.zip LinkResurrector/ -x 'LinkResurrector/node_modules/*' 'LinkResurrector/.git/*')",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

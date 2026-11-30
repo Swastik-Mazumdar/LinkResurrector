@@ -10,7 +10,7 @@ Follows credible website migrations across generations, verifies every candidate
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](public/manifest.json)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B%20(tested%20up%20to%2026)-339933?style=flat-square&logo=nodedotjs&logoColor=white)](server/)
 [![Test Suite](https://img.shields.io/badge/Tests-133%20%2F%20133%20Passing%20(100%25)-brightgreen?style=flat-square&logo=checkmarx)](test/)
-[![Release Package](https://img.shields.io/badge/Release-v1.0.1%20ZIP-blue?style=flat-square&logo=zip)](LinkResurrector-v1.0.1.zip)
+[![Release Package](https://img.shields.io/badge/Release-v1.0.1%20CRX3%20%2F%20ZIP-blue?style=flat-square&logo=zip)](LinkResurrector-v1.0.1.zip)
 
 </div>
 
@@ -148,14 +148,14 @@ Failing:               0
 
 ## 8. Installation & Building from Source
 
-- **From `LinkResurrector-v1.0.1.zip`:** Extract `LinkResurrector-v1.0.1.zip` into a folder, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder (it contains `manifest.json`).
-- **From Source (`dist/`):**
+- **Drag & Drop CRX3:** Open `chrome://extensions`, enable **Developer mode**, drag [`LinkResurrector-v1.0.1.crx`](LinkResurrector-v1.0.1.crx) onto the page.
+- **Unpacked ZIP / Source:**
   ```bash
   npm ci
   npm test && npm run test:engine
-  npm run build
+  npm run package
   ```
-  Then click **Load unpacked** in `chrome://extensions` and select the **`LinkResurrector/dist`** folder (not the outer `LinkResurrector` source folder, because `manifest.json` is built into `dist/`).
+  Then click **Load unpacked** in `chrome://extensions` and select `dist/` (or extract [`LinkResurrector-v1.0.1.zip`](LinkResurrector-v1.0.1.zip)).
 - **Optional Native Daemon:** Run `npm run setup` (or `install.sh` / `install.bat`) once for OS-level Node.js DNS socket inspection.
 
 ---
@@ -171,7 +171,8 @@ LinkResurrector/
 ├── test/                          # Extension & security pentest suite (npm test)
 ├── server/test/                   # Engine, orchestrator & security test suite (npm run test:engine)
 ├── .env.example                   # Optional search API key placeholders
-├── LinkResurrector-v1.0.1.zip     # Packed extension ZIP (ready for Load unpacked)
+├── LinkResurrector-v1.0.1.crx     # Signed CRX3 extension package
+├── LinkResurrector-v1.0.1.zip     # Packed extension ZIP
 ├── LICENSE                        # MIT License (Copyright 2026 Swastik Mazumdar)
 └── package.json                   # Build, test, setup & packaging scripts
 ```
