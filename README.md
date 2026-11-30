@@ -3,13 +3,13 @@
 # ⚡ LinkResurrector
 
 **Autonomous website successor recovery for Chrome and Brave.**  
-Follows credible website migrations across generations, verifies each candidate independently, and distinguishes verified live successors from archived snapshots or permanently dead links.
+Follows credible website migrations across generations, verifies every candidate independently, and distinguishes verified live successors from archived snapshots or permanently dead links.
 
 [![Version](https://img.shields.io/badge/version-1.0.1-crimson.svg?style=flat-square)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](public/manifest.json)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B%20(tested%20up%20to%2026)-339933?style=flat-square&logo=nodedotjs&logoColor=white)](server/)
-[![Test Suite](https://img.shields.io/badge/Tests-132%20%2F%20132%20Passing%20(100%25)-brightgreen?style=flat-square&logo=checkmarx)](test/)
+[![Test Suite](https://img.shields.io/badge/Tests-133%20%2F%20133%20Passing%20(100%25)-brightgreen?style=flat-square&logo=checkmarx)](test/)
 [![Release Package](https://img.shields.io/badge/Release-v1.0.1%20CRX3%20%2F%20ZIP-blue?style=flat-square&logo=zip)](LinkResurrector-v1.0.1.zip)
 
 </div>
@@ -18,127 +18,168 @@ Follows credible website migrations across generations, verifies each candidate 
 
 ## Table of Contents
 
-1. [What Changed in v1.0.1 (vs v1.0.0)](#1-what-changed-in-v101-vs-v100)
-2. [Where v1.0.1 Is Better & Where It Has Limitations](#2-where-v101-is-better--where-it-has-limitations)
-3. [Technology & Language Breakdown](#3-technology--language-breakdown)
-4. [Security Architecture & Penetration Tests Performed](#4-security-architecture--penetration-tests-performed)
-5. [Testing & Verification Report](#5-testing--verification-report)
-6. [Installation (Zero Terminal Required)](#6-installation-zero-terminal-required)
-7. [Repository Structure](#7-repository-structure)
+1. [How It Works (Exact End-to-End Pipeline)](#1-how-it-works-exact-end-to-end-pipeline)
+2. [Every External Endpoint Contacted (Full Transparency)](#2-every-external-endpoint-contacted-full-transparency)
+3. [Confidence Scoring & Verification Rules](#3-confidence-scoring--verification-rules)
+4. [How It Is Built (Architecture & Internals)](#4-how-it-is-built-architecture--internals)
+5. [What Changed in v1.0.1 (vs v1.0.0) & Trade-offs](#5-what-changed-in-v101-vs-v100--trade-offs)
+6. [Security Architecture & Penetration Tests Performed](#6-security-architecture--penetration-tests-performed)
+7. [Testing & Verification Report](#7-testing--verification-report)
+8. [Installation & Building from Source](#8-installation--building-from-source)
+9. [Repository Structure](#9-repository-structure)
+10. [Privacy & Disclaimer](#10-privacy--disclaimer)
 
 ---
 
-## 1. What Changed in v1.0.1 (vs v1.0.0)
+## 1. How It Works (Exact End-to-End Pipeline)
 
-| Area | v1.0.0 Architecture | v1.0.1 Architecture |
+When you save a link or run **Resurrect URL**, LinkResurrector runs a deterministic **3-step pipeline** (`server/src/core/orchestrator.js`) locally on your device:
+
+### Step 1 — Live Check (`server/src/core/healthChecker.js`)
+- Fetches the saved URL using `redirect: 'manual'` (up to 5 hops), `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, a **10s** timeout, and a **512 KB** streamed body cap.
+- Re-validates every redirect `Location` target against the SSRF blocklist before following.
+- Classifies the response:
+  - **Live & clean (`LIVE_OK`)** on the same domain → stops immediately and marks the link **Active** (or for deleted SPA deep links like shared chats/posts, switches to the parent website while marking the specific item inactive).
+  - **Bot-restricted (`401` / `403` / `429`)** → respected (never bypassed) and marked `restricted`.
+  - **Dead (`404` / `410` / `5xx` / DNS failure)**, **`parked_domain`** (for-sale/auction landers), **`error_page`**, **`soft_404`** (`"no longer available"`, `"account suspended"`, etc.), or **`redirect_shell`** (`<title>Redirecting...</title>`, `<title>Loading...</title>`) → proceeds to Step 2.
+  - **Off-domain migration signal** (HTTP 30x redirect or off-domain `<link rel="canonical">`, `og:url`, or `<meta http-equiv="refresh">`) → recorded as `crossDomainRedirect` and verified in Step 3.
+
+### Step 2 — Wayback Machine Archive (`server/src/providers/wayback.js`)
+- Queries the Internet Archive CDX API (`web.archive.org/cdx/search/cdx`, with `archive.org/wayback/available` fallback) for archived `200 text/html` snapshots.
+- Fetches up to 4 snapshots (`id_` raw HTML playback) independently — each in its own `try/catch` so one missing/404 snapshot never aborts the rest.
+- Extracts the site's original historical **title & description** (never poisoned by a hijack destination's title) plus migration clues (`"moved to..."`, `canonical`, `meta refresh`, outbound links).
+
+### Step 3 — Public API Discovery, Verification & Scoring
+- Strips query strings, fragments, and embedded credentials from the dead URL (`stripUrlForPublicApi`), then queries key-free official APIs (24-hour TTL cached and rate-gated in `server/src/providers/mentions.js`):
+  - **Hacker News (Algolia)**, **DuckDuckGo Instant Answer**, **GitHub Repositories**, **Wikipedia**, and **TLS Certificate Transparency (`crt.sh`)**.
+- When a Wayback title exists and no live redirect was found, probes up to **4** alternate TLDs of the same brand in order (`['.com', '.org', '.net', '.io', '.tv', '.pw', '.to']`, skipping the original TLD).
+- **Independent Verification (`server/src/core/candidateVerifier.js`):**
+  - Strips known tracking parameters (`utm_*`, `fbclid`, `gclid`, `click_id`, `zoneid`, `subid`, etc.) and fetches the underlying destination HTML page.
+  - Rejects non-HTML assets, opaque ad-network redirect paths (`/<digits>/<hex16+>`), ad/CDN infra domains, parked/auction pages, `redirect_shell` pages, `soft_404` pages, and empty-title pages.
+  - Compares destination title/content against the original historical identity and follows verified migrations across generations (`A → B → C → D`, max depth 4, 90s budget).
+  - If no candidate clears the **`>= 80/100`** verification gate, the link is honestly marked **Permanently Dead (`no_successor`)** with any Wayback snapshot stored separately as a historical fallback.
+
+---
+
+## 2. Every External Endpoint Contacted (Full Transparency)
+
+LinkResurrector contains **no hidden telemetry, no analytics, and no HTML search-engine scraping**. Every outbound network request goes directly from your device to:
+
+| Target | Purpose | Data Sent |
 |---|---|---|
-| **Execution Runtime** | Required running `install.mjs <EXT_ID>` in terminal to register the Node.js Native Messaging host before the extension could check or recover links. | **Standalone Built-In Browser Engine** ([`src/services/browserEngine.js`](src/services/browserEngine.js)) runs the shared recovery core natively inside Chrome MV3 out of the box (optional native host / auto-start daemon still supported). |
-| **Extension Packaging** | Shipped CRX2 (`LinkResurrector-v1.0.0.crx`), which modern Chrome rejects, with unpinned extension IDs. | Builds valid signed **CRX3** (`Cr24` v3) via [`scripts/pack-crx3.mjs`](scripts/pack-crx3.mjs) with a pinned Extension ID (`delpoelopfijifinemddekmakbkaijgb`) in `manifest.json`. |
-| **Stale Host Isolation** | Connected blindly to any installed native host on `com.linkresurrector.native`. | Checks engine version (`1.0.1`) in [`src/services/backend.js`](src/services/backend.js) and automatically bypasses outdated v1.0.0 native hosts/daemons. |
-| **Theme & Wallpapers** | Fixed dark theme only. | Added **Dark / Light** mode + local **image & live video wallpaper** uploads in Dashboard **Settings** ([`src/dashboard/SettingsView.jsx`](src/dashboard/SettingsView.jsx), [`src/services/appearanceService.js`](src/services/appearanceService.js)), syncing a `<canvas>` snapshot to the extension popup. |
-| **Link Categorization** | Manual category dropdown selection. | Deterministic **Auto-Categorize** engine ([`src/services/categorizer.js`](src/services/categorizer.js)) classifies links automatically on save and recovery. |
-| **Discovery & Legal APIs** | Wayback + broken Reddit JSON path (`data.children`) + HN + DDG Instant Answer. | Strictly uses official, key-free, ToS-safe public APIs: **Wayback Machine CDX**, **Hacker News (Algolia)**, **Wikipedia**, **GitHub**, **DuckDuckGo Instant Answer**, **TLS Certificate Transparency (`crt.sh`)**, and verified **same-brand TLD probing**. |
-| **Redirect & Hijack Guards** | Live HTTP 200 cross-domain redirects could pass without identity checks; JS `Redirecting...` pages read as `LIVE_OK`. | Added universal `redirect_shell` detection, domain-auction/broker detection, opaque ad-tracker URL rejection (`/4/<hex>`, `click_id`/`zoneid`/`subid`), empty-title rejection, and cross-domain identity poisoning fix. |
+| **Saved / Candidate URLs** | Check live status, redirects, and HTML title/meta | Standard HTTP `GET` (`credentials: 'omit'`, `no-referrer`) |
+| `web.archive.org` / `archive.org` | Historical snapshot index & raw HTML captures | Archived URL (credentials & fragments stripped) |
+| `hn.algolia.com` | Official Hacker News public search API | Site title / brand query |
+| `api.duckduckgo.com` | Official DuckDuckGo Instant Answer JSON API | Site title / brand query |
+| `api.github.com` | Official GitHub public repository search API | Site title / brand query (`User-Agent` header set) |
+| `en.wikipedia.org` | Official MediaWiki search API | Site title / brand query |
+| `crt.sh` | Public TLS Certificate Transparency logs | Registrable domain (only for non-reserved TLDs) |
+| `www.google.com/s2/favicons` | Crisp site icons in the popup/dashboard UI | Domain name (falls back to initials if offline) |
+| *Optional:* Bing v7 / Google CSE | Only if you manually set `BING_API_KEY` or `GOOGLE_API_KEY` | Search query (off by default) |
 
 ---
 
-## 2. Where v1.0.1 Is Better & Where It Has Limitations
+## 3. Confidence Scoring & Verification Rules
 
-### How v1.0.1 Is Better
-- **Zero-setup installation:** Drop `LinkResurrector-v1.0.1.crx` or `dist/` into Chrome and it works immediately with no terminal scripts or Extension ID copying.
-- **Much lower false-positive rate:** Expired domains hijacked by ad/auction landers or JS redirect shells (`<title>Redirecting...</title>`) are detected and rejected instead of being promoted as `verified_successor`.
-- **Open-source ToS safety:** No HTML search-engine scraping and no unapproved automated forum scraping — every built-in discovery source is an official public API.
-- **Richer UX:** Light/Dark themes, image & live video wallpapers with popup snapshot sync, and automatic link categorization.
-
-### Current Limitations (Where It Might Lack)
-- **Complete brand-new rebrands without archives:** If a website shut down *before* Wayback archived a migration notice, uses a totally different brand name with no shared TLS certificate on `crt.sh`, and is not mentioned on Hacker News, Wikipedia, or GitHub, LinkResurrector cannot guess the new domain without a paid search API key (`BING_API_KEY` / `GOOGLE_API_KEY`) and will honestly mark it **Permanently Dead (`no_successor`)**.
-- **Anti-bot JS challenges:** Sites behind strict Cloudflare Turnstile / CAPTCHA gates cannot be bypassed; they are reported honestly as `HTTP 403/429 (restricted)` rather than falsely marked dead.
-- **Browser-sandbox vs OS socket DNS checks:** Inside the built-in Chrome engine, fetch relies on Chrome's network stack and pre/post-redirect IP/hostname checks; OS-level connect-time DNS rebinding socket inspection (`safeLookupFactory`) requires running the optional Node.js native host or daemon.
+Implemented transparently in [`server/src/core/confidence.js`](server/src/core/confidence.js):
+- **Score range:** `0–100` (de-duplicated per evidence type so repeated mentions cannot inflate the score).
+- **Weights:** `verified_redirect` (60), `official_migration_announcement` (35), `meta_refresh` (20), `canonical_url` (18), `title_similarity` (up to 30), `content_similarity` (up to 20), `ACCESSIBLE_DESTINATION_BONUS` (20), corroborated `search_result`/`web_mention` (52).
+- **Penalties & hard rejections:**
+  - `parked_domain` (`-25`), other verification contradictions (`-15`), `canonical` pointing back to old domain (`-20`), search/mention without identity match (capped at `55`).
+  - A candidate becomes **`verified_successor`** only if `!contradicted`, `score >= 80`, and it has either structural migration evidence or strong identity corroboration (`titleSim >= 0.5` and `contentSim >= 0.3`).
 
 ---
 
-## 3. Technology & Language Breakdown
+## 4. How It Is Built (Architecture & Internals)
 
-| Layer | Technology | Version / Standards | Purpose |
-|---|---|---|---|
-| **Extension UI** | **React 18** + **JSX** | 18.3.1 | Dashboard & Popup UI with XSS-safe rendering |
-| **Motion & Styling** | **Framer Motion** + **Tailwind CSS** | 11.11.17 / 3.4.15 | Dark & Light theme system, wallpaper glass panels |
-| **Build & Packing** | **Vite** + **CRX3 Builder** | 6.4.6 | ES module bundling + signed `Cr24` v3 `.crx` generation |
-| **Recovery Engine** | **Isomorphic Node.js / Browser ESM** | Node 18–26+ / Chrome MV3 | Shared core (`orchestrator`, `healthChecker`, `candidateVerifier`, `confidence`) |
-| **Browser Platform** | **Chrome Extensions API** | Manifest V3 | `chrome.storage.local`, `chrome.alarms`, `chrome.tabs`, IndexedDB media |
-
----
-
-## 4. Security Architecture & Penetration Tests Performed
-
-The security model treats every external URL, redirect target, HTML document, uploaded wallpaper file, and IPC message as untrusted input.
-
-### Security Controls Verified
-- **SSRF & DNS-Rebinding Defense:**
-  - Blocks `localhost`, loopback (`127.0.0.0/8`, `::1`, `::ffff:7f00:1`), private LAN (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local/CGNAT (`169.254.0.0/16`, `100.64.0.0/10`), and cloud metadata IPs (`169.254.169.254`, `metadata.google.internal`).
-  - Re-validates every redirect hop, strips credentials on cross-origin redirects, and enforces `credentials: 'omit'` + `referrerPolicy: 'no-referrer'` in the browser engine.
-  - Local daemon enforces `Host` header allowlisting (`127.0.0.1`, `localhost`, `::1`) returning `403 SECURITY_BLOCKED` on DNS rebinding attempts.
-- **XSS & File-Upload Hardening:**
-  - `safeHref()` in [`src/lib/format.js`](src/lib/format.js) neutralizes `javascript:`, `data:`, and `vbscript:` links.
-  - Wallpaper uploads reject SVG/HTML XSS payloads and validate real binary magic headers (`PNG`, `JPEG`, `WebP`, `GIF`, `AVIF`, `MP4`, `WebM`, `MOV`, `OGG`) in [`src/services/appearanceService.js`](src/services/appearanceService.js).
-  - Stored wallpaper metadata and category labels are sanitized before persistence.
-- **Hijacked / Opaque Redirect Guard:**
-  - Rejects opaque ad/tracker redirect paths (`/<digits>/<hex16+>`, `click_id`, `zoneid`, `subid`), empty-title HTML shells, `redirect_shell` pages, domain-auction landers, and non-HTML assets.
-- **Prototype Pollution & Resource Caps:**
-  - Strips `__proto__`, `constructor`, and `prototype` in storage patchers, JSON body parsers, and native decoders; caps response bodies (4 MB) and timeouts.
+- **3-Tier Runtime (`src/services/backend.js`):**
+  1. Chrome Native Messaging (`com.linkresurrector.native`) if an up-to-date `1.0.1` native host is installed.
+  2. Auto-started local Node.js daemon (`127.0.0.1:8787`) if running.
+  3. **Built-in Standalone Browser Engine (`src/services/browserEngine.js`)** — bundles the exact same shared core (`server/src/core/*`, `server/src/providers/*`, `server/src/util/*`) via Vite into Chrome MV3 so the extension works immediately with zero installer.
+- **Data & Storage (`src/services/linkService.js`, `src/services/appearanceService.js`):**
+  - Links, settings, and recovery results live locally in `chrome.storage.local`.
+  - Uploaded image/video wallpapers are validated by binary magic bytes and stored locally in **IndexedDB** (`lr_appearance_media`), with a `<canvas>` snapshot generated for the toolbar popup.
+  - Background alarm (`src/background.js`) checks vault links every 30 minutes and auto-recovers interrupted checks on reload.
+- **Deterministic Categorization (`src/services/categorizer.js`):**
+  - Classifies links locally into `Learning`, `Development`, `Work`, `Entertainment`, `News`, `Shopping`, `Finance`, `Social`, or `Personal` using domain, path, and title/description rules (no AI or external calls).
+- **Packaging (`scripts/pack-crx3.mjs`):**
+  - Pure Node.js protobuf **CRX3 (`Cr24` v3)** builder signing `dist/` with a deterministic pinned Extension ID (`delpoelopfijifinemddekmakbkaijgb`).
 
 ---
 
-## 5. Testing & Verification Report
+## 5. What Changed in v1.0.1 (vs v1.0.0) & Trade-offs
+
+| Area | v1.0.0 | v1.0.1 |
+|---|---|---|
+| **Setup** | Required terminal installer + copying Extension ID | **Zero-setup:** built-in Chrome engine works immediately |
+| **Packaging** | CRX2 (rejected by modern Chrome) | Valid signed **CRX3** + pinned Extension ID |
+| **Stale Hosts** | Used any installed native host blindly | Verifies engine version (`1.0.1`) and skips stale hosts |
+| **UI & Themes** | Dark theme only, manual categories | **Dark/Light** mode, **image/video wallpapers**, **Auto-Categorize** |
+| **Discovery** | Wayback + broken Reddit path (`data.children`) | Official key-free JSON APIs + `crt.sh` + verified TLD probing |
+| **Redirect Safety** | Blind HTTP 200 redirects could pass | `redirect_shell`, `soft_404`, auction/ad-path & off-domain canonical guards |
+
+### Honest Limitations (Where It Might Lack)
+- **Unarchived total rebrands:** If a site died *before* Wayback captured a migration notice, changed to a completely different brand name with no shared SSL certificate on `crt.sh`, and is absent from HN/Wikipedia/GitHub, LinkResurrector cannot guess the new domain without an optional Bing/Google Search API key and will mark it **Permanently Dead**.
+- **Anti-bot JS gates:** Sites behind Cloudflare Turnstile / CAPTCHAs are reported as `restricted` (`403`/`429`) and are never bypassed.
+- **Browser vs OS socket DNS checks:** Inside the built-in browser engine, `fetch()` uses Chrome's network stack plus pre/post-redirect IP checks; OS-level connect-time DNS socket inspection (`safeLookupFactory`) requires running the optional Node.js native host or daemon.
+
+---
+
+## 6. Security Architecture & Penetration Tests Performed
+
+- **SSRF & DNS Rebinding:** Blocks `localhost`, loopback (`127.0.0.0/8`, `::1`, `::ffff:7f00:1`), RFC1918 private IPs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local/CGNAT (`169.254.0.0/16`, `100.64.0.0/10`), cloud metadata (`169.254.169.254`, `metadata.google.internal`), embedded URL credentials, and non-http(s) schemes. Local Node daemon validates DNS before connecting and enforces `Host` header allowlisting (`403 SECURITY_BLOCKED`).
+- **XSS & File Uploads:** `safeHref()` neutralizes `javascript:`/`data:`/`vbscript:` links; zero `eval()`/`dangerouslySetInnerHTML`; wallpaper uploads reject SVG/HTML and verify binary magic headers (`PNG`, `JPEG`, `WebP`, `GIF`, `AVIF`, `MP4`, `WebM`, `MOV`, `OGG`).
+- **Prototype Pollution & Caps:** Rejects `__proto__`, `constructor`, `prototype` keys; caps browser HTML reads at **512 KB** and **10s** timeouts.
+
+---
+
+## 7. Testing & Verification Report
 
 ```text
-Total Automated Tests: 132 tests (2 suites)
-Passing:               132 / 132 (100% pass rate)
+Total Automated Tests: 133 tests (2 suites)
+Passing:               133 / 133 (100% pass rate)
 Failing:               0
 ```
 
-- **Frontend, Packaging & Extension Security Suite (`npm test` — 13/13 Passed):**
-  - Native messaging + built-in standalone engine execution + SSRF redirect blocking
-  - Heuristic auto-categorization + `addLink` default auto-categorization + XSS category sanitization
-  - `WALLPAPER-XSS-03` pentest (rejects SVG XSS & spoofed PNG headers, allows valid PNG/MP4)
-  - `PACKING & INSTALLER` (verifies valid `Cr24` v3 CRX3 matching pinned ID `delpoelopfijifinemddekmakbkaijgb`)
-  - DOM XSS `safeHref` neutralization, crash self-healing, HTTP 403/404 status mapping
-- **Engine, Orchestration & Daemon Security Suite (`npm run test:engine` — 119/119 Passed):**
-  - `DAEMON-HOST-GUARD` (blocks DNS-rebinding `Host` headers with HTTP 403)
-  - `UNIVERSAL REDIRECT GUARD` (rejects opaque ad/auction redirects, blank-title landers, and `redirect_shell` HTTP 200s)
-  - Multi-generation recursion (`A → B → C → D`), live redirect vs stale archive, impersonation/parked/soft-404 guards, `crt.sh` sibling filtering, Wayback CDX parsing, SSRF `safeFetch`, and rate limiting.
+- **Frontend, Packaging & Extension Security (`npm test` — 13/13 Passed):** Built-in engine & manual `302` SSRF redirect blocking, `WALLPAPER-XSS-03` media magic-byte pentest, `Cr24` v3 CRX3 verification, `safeHref` XSS defense, auto-categorization, crash self-healing.
+- **Engine, Orchestration & Daemon Security (`npm run test:engine` — 120/120 Passed):** `DAEMON-HOST-GUARD`, `UNIVERSAL REDIRECT GUARD` (opaque ad paths, blank titles, `redirect_shell`), `soft_404`, off-domain `canonical`, `stripUrlForPublicApi`, `stripTrackingParams`, `crt.sh` filtering, multi-generation recursion, Wayback CDX, `safeFetch` SSRF & DNS rebinding.
 
 ---
 
-## 6. Installation (Zero Terminal Required)
+## 8. Installation & Building from Source
 
-1. **CRX3:** Open `chrome://extensions`, enable **Developer mode**, and drag-and-drop [`LinkResurrector-v1.0.1.crx`](LinkResurrector-v1.0.1.crx) (or [`LinkResurrector.crx`](LinkResurrector.crx)).
-2. **Unpacked ZIP:** Extract [`LinkResurrector-v1.0.1.zip`](LinkResurrector-v1.0.1.zip) (or build `dist/` via `npm run package`) and click **Load unpacked** in `chrome://extensions`.
-
-### Optional Native OS Helper / Daemon
-If you also want OS-level Node.js connect-time DNS socket inspection, run `npm run setup` (or `install.sh` / `install.bat`) once — no Extension ID needed.
+- **Drag & Drop CRX3:** Open `chrome://extensions`, enable **Developer mode**, drag [`LinkResurrector-v1.0.1.crx`](LinkResurrector-v1.0.1.crx) onto the page.
+- **Unpacked ZIP / Source:**
+  ```bash
+  npm ci
+  npm test && npm run test:engine
+  npm run package
+  ```
+  Then click **Load unpacked** in `chrome://extensions` and select `dist/` (or extract [`LinkResurrector-v1.0.1.zip`](LinkResurrector-v1.0.1.zip)).
+- **Optional Native Daemon:** Run `npm run setup` (or `install.sh` / `install.bat`) once for OS-level Node.js DNS socket inspection.
 
 ---
 
-## 7. Repository Structure
+## 9. Repository Structure
 
 ```text
 LinkResurrector/
 ├── public/                        # MV3 manifest (pinned key) & extension icons
 ├── src/                           # React UI, appearance, categorizer, built-in browser engine
-├── server/                        # Shared core engine, security (SSRF), providers, optional daemon
+├── server/                        # Shared core engine, SSRF security, providers, optional daemon
 ├── scripts/                       # CRX3 packer & icon generator
 ├── test/                          # Extension & security pentest suite (npm test)
 ├── server/test/                   # Engine, orchestrator & security test suite (npm run test:engine)
+├── .env.example                   # Optional search API key placeholders
 ├── LinkResurrector-v1.0.1.crx     # Signed CRX3 extension package
 ├── LinkResurrector-v1.0.1.zip     # Packed extension ZIP
-├── LICENSE                        # MIT License
+├── LICENSE                        # MIT License (Copyright 2026 Swastik Mazumdar)
 └── package.json                   # Build, test, setup & packaging scripts
 ```
 
 ---
 
-## 8. Privacy & Disclaimer
+## 10. Privacy & Disclaimer
 
 - **Local-only execution with zero telemetry:** LinkResurrector runs entirely on your device. It has no central backend and collects or transmits zero telemetry, analytics, or browsing history to the author.
 - **Sanitized public API queries:** When recovering a link, sanitized queries (with query strings, fragments, and embedded credentials stripped) are sent directly from your device to public APIs (Wayback Machine, Hacker News Algolia, DuckDuckGo Instant Answer, GitHub, Wikipedia, and `crt.sh`).
