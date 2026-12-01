@@ -74,6 +74,7 @@ export function createHealthChecker({ fetcher, config, logger }) {
       const response = await fetcher(target, {
         timeoutMs: options.timeoutMs ?? config.fetchTimeoutMs,
         maxBytes: config.maxResponseBytes,
+        truncateOnOverflow: true,
         maxRedirects: config.maxRedirects,
       });
 
