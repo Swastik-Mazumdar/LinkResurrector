@@ -99,7 +99,7 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 - **Data & Storage (`src/services/linkService.js`, `src/services/appearanceService.js`):**
   - Links, settings, and recovery results live locally in `chrome.storage.local`.
   - Uploaded image/video wallpapers are validated by binary magic bytes and stored locally in **IndexedDB** (`lr_appearance_media`), with a `<canvas>` snapshot generated for the toolbar popup.
-  - Background alarm (`src/background.js`) checks vault links every 30 minutes and auto-recovers interrupted checks on reload.
+  - Background alarm (`src/background.js`) checks vault links **once a month** (every 30 days / `43,200` minutes) to avoid rate-limiting or IP-ban risks, auto-recovers interrupted checks on reload, and keeps manual **Check Now** available anytime.
 - **Deterministic Categorization (`src/services/categorizer.js`):**
   - Classifies links locally into `Learning`, `Development`, `Work`, `Entertainment`, `News`, `Shopping`, `Finance`, `Social`, or `Personal` using domain, path, and title/description rules (no AI or external calls).
 - **Packaging (`scripts/pack-crx3.mjs`):**
@@ -116,7 +116,9 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 | **Stale Hosts** | Used any installed native host blindly | Verifies engine version (`1.1.1`) and skips stale hosts |
 | **UI & Themes** | Dark theme only, manual categories | **Dark/Light** mode, **image/video wallpapers**, **Auto-Categorize** |
 | **Discovery** | Wayback + broken Reddit path (`data.children`) | Official key-free JSON APIs + `crt.sh` + verified TLD probing |
-| **Redirect Safety** | Blind HTTP 200 redirects could pass | `redirect_shell`, `soft_404`, auction/ad-path & off-domain canonical guards |
+| **Redirect Safety** | Blind HTTP 200 redirects could pass | `redirect_shell`, `soft_404`, auction/ad-path & off-domain canonical guards; safe `opaqueredirect` handling for YouTube/Google Meet/Gemini |
+| **Speed & Concurrency** | Sequential link & candidate checks | Parallel vault checks (4 workers), parallel mention/cert queries & candidate verification, tuned timeouts |
+| **Background Sweep** | Every 30 minutes | **Monthly** (`43,200` min / 30 days) to prevent rate-limit or IP-ban risks; manual **Check Now** available anytime |
 
 ### Honest Limitations (Where It Might Lack)
 - **Unarchived total rebrands:** If a site died *before* Wayback captured a migration notice, changed to a completely different brand name with no shared SSL certificate on `crt.sh`, and is absent from HN/Wikipedia/GitHub, LinkResurrector cannot guess the new domain without an optional Bing/Google Search API key and will mark it **Permanently Dead**.

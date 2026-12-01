@@ -20,9 +20,9 @@ import { autoCategorizeLink, sanitizeCategoryLabel } from './categorizer.js';
 const LINKS_KEY = 'lr_links';
 const SETTINGS_KEY = 'lr_settings';
 
-/** Default cadence for the autonomous auto-check sweep (matches Chrome alarms). */
-export const AUTO_CHECK_INTERVAL_MINUTES = 30;
-export const AUTO_SYNC_LABEL = `Auto-Sync: Every ${AUTO_CHECK_INTERVAL_MINUTES}m`;
+/** Default cadence for the autonomous auto-check sweep (1 month / 30 days, matches Chrome alarms). */
+export const AUTO_CHECK_INTERVAL_MINUTES = 30 * 24 * 60;
+export const AUTO_SYNC_LABEL = 'Auto-Sync: Monthly';
 export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal', 'Development', 'News', 'Shopping', 'Finance', 'Social', 'Other', 'Uncategorized'];
 
 export const DEFAULT_SETTINGS = {

@@ -3,17 +3,20 @@
 import { checkAllLinks, checkLinkById, getSettings } from './services/linkService.js';
 
 const ALARM_NAME = 'lr-health-check';
-const CHECK_INTERVAL_MINUTES = 30;
+// 1 month (30 days) in minutes to avoid background rate-limit / IP-ban risk;
+// users can still run manual "Check Now" anytime.
+const CHECK_INTERVAL_MINUTES = 30 * 24 * 60; // 43,200 minutes
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
 });
 
-// Self-heal: the alarm can be lost to cleared storage or a partial install.
-// Every service-worker wake verifies it exists and recreates it if missing,
-// so monitoring resumes without any user action.
+// Self-heal: the alarm can be lost to cleared storage or a partial install,
+// and upgrades from older builds may still carry the old 30m period.
 chrome.alarms.get(ALARM_NAME, (existing) => {
-  if (!existing) chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
+  if (!existing || existing.periodInMinutes !== CHECK_INTERVAL_MINUTES) {
+    chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
+  }
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
