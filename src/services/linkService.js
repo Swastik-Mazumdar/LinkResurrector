@@ -380,10 +380,20 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
   }
 }
 
-/** Runs a real recovery job for each saved URL and forwards backend phases. */
-export async function checkAllLinks({ onUpdate, onProgress } = {}) {
+/** Runs a real recovery job for each saved URL with bounded concurrency. */
+export async function checkAllLinks({ onUpdate, onProgress, concurrency = 4 } = {}) {
   const links = await getLinks();
-  for (const link of links) await checkLinkById(link.id, { onUpdate, onProgress });
+  if (links.length === 0) return links;
+  let index = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), links.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (index < links.length) {
+        const link = links[index++];
+        await checkLinkById(link.id, { onUpdate, onProgress });
+      }
+    })
+  );
   return getLinks();
 }
 

@@ -12,7 +12,7 @@ import { getBrowserEngine } from './browserEngine.js';
 
 export const NATIVE_HOST_NAME = 'com.linkresurrector.native';
 export const DAEMON_BASE_URL = 'http://127.0.0.1:8787';
-const ENGINE_VERSION = '1.0.1';
+const ENGINE_VERSION = '1.1.1';
 const REQUEST_TIMEOUT_MS = 180_000;
 
 let daemonDownUntil = 0;

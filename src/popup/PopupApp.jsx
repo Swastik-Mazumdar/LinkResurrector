@@ -163,7 +163,7 @@ export default function PopupApp() {
           animate={{ opacity: 1, scale: 1 }}
           className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-zinc-400"
         >
-          v1.0.1
+          v1.1.1
         </motion.span>
       </div>
 

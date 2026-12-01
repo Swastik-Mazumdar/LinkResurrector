@@ -5,12 +5,12 @@
 **Autonomous website successor recovery for Chrome and Brave.**  
 Follows credible website migrations across generations, verifies every candidate independently, and distinguishes verified live successors from archived snapshots or permanently dead links.
 
-[![Version](https://img.shields.io/badge/version-1.0.1-crimson.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-1.1.1-crimson.svg?style=flat-square)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](public/manifest.json)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B%20(tested%20up%20to%2026)-339933?style=flat-square&logo=nodedotjs&logoColor=white)](server/)
 [![Test Suite](https://img.shields.io/badge/Tests-133%20%2F%20133%20Passing%20(100%25)-brightgreen?style=flat-square&logo=checkmarx)](test/)
-[![Release Package](https://img.shields.io/badge/Release-v1.0.1%20ZIP-blue?style=flat-square&logo=zip)](LinkResurrector-v1.0.1.zip)
+[![Release Package](https://img.shields.io/badge/Release-v1.1.1%20ZIP-blue?style=flat-square&logo=zip)](LinkResurrector-v1.1.1.zip)
 
 </div>
 
@@ -22,7 +22,7 @@ Follows credible website migrations across generations, verifies every candidate
 2. [Every External Endpoint Contacted (Full Transparency)](#2-every-external-endpoint-contacted-full-transparency)
 3. [Confidence Scoring & Verification Rules](#3-confidence-scoring--verification-rules)
 4. [How It Is Built (Architecture & Internals)](#4-how-it-is-built-architecture--internals)
-5. [What Changed in v1.0.1 (vs v1.0.0) & Trade-offs](#5-what-changed-in-v101-vs-v100--trade-offs)
+5. [What Changed in v1.1.1 (vs v1.0.0) & Trade-offs](#5-what-changed-in-v101-vs-v100--trade-offs)
 6. [Security Architecture & Penetration Tests Performed](#6-security-architecture--penetration-tests-performed)
 7. [Testing & Verification Report](#7-testing--verification-report)
 8. [Installation & Building from Source](#8-installation--building-from-source)
@@ -93,7 +93,7 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 ## 4. How It Is Built (Architecture & Internals)
 
 - **3-Tier Runtime (`src/services/backend.js`):**
-  1. Chrome Native Messaging (`com.linkresurrector.native`) if an up-to-date `1.0.1` native host is installed.
+  1. Chrome Native Messaging (`com.linkresurrector.native`) if an up-to-date `1.1.1` native host is installed.
   2. Auto-started local Node.js daemon (`127.0.0.1:8787`) if running.
   3. **Built-in Standalone Browser Engine (`src/services/browserEngine.js`)** — bundles the exact same shared core (`server/src/core/*`, `server/src/providers/*`, `server/src/util/*`) via Vite into Chrome MV3 so the extension works immediately with zero installer.
 - **Data & Storage (`src/services/linkService.js`, `src/services/appearanceService.js`):**
@@ -107,13 +107,13 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 
 ---
 
-## 5. What Changed in v1.0.1 (vs v1.0.0) & Trade-offs
+## 5. What Changed in v1.1.1 (vs v1.0.0) & Trade-offs
 
-| Area | v1.0.0 | v1.0.1 |
+| Area | v1.0.0 | v1.1.1 |
 |---|---|---|
 | **Setup** | Required terminal installer + copying Extension ID | **Zero-setup:** built-in Chrome engine works immediately |
 | **Packaging** | CRX2 (rejected by modern Chrome) | Valid signed **CRX3** + pinned Extension ID |
-| **Stale Hosts** | Used any installed native host blindly | Verifies engine version (`1.0.1`) and skips stale hosts |
+| **Stale Hosts** | Used any installed native host blindly | Verifies engine version (`1.1.1`) and skips stale hosts |
 | **UI & Themes** | Dark theme only, manual categories | **Dark/Light** mode, **image/video wallpapers**, **Auto-Categorize** |
 | **Discovery** | Wayback + broken Reddit path (`data.children`) | Official key-free JSON APIs + `crt.sh` + verified TLD probing |
 | **Redirect Safety** | Blind HTTP 200 redirects could pass | `redirect_shell`, `soft_404`, auction/ad-path & off-domain canonical guards |
@@ -148,7 +148,7 @@ Failing:               0
 
 ## 8. Installation & Building from Source
 
-- **From `LinkResurrector-v1.0.1.zip`:** Extract `LinkResurrector-v1.0.1.zip` into a folder, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder (it contains `manifest.json`).
+- **From `LinkResurrector-v1.1.1.zip`:** Extract `LinkResurrector-v1.1.1.zip` into a folder, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder (it contains `manifest.json`).
 - **From Source (`dist/`):**
   ```bash
   npm ci
@@ -171,7 +171,7 @@ LinkResurrector/
 ├── test/                          # Extension & security pentest suite (npm test)
 ├── server/test/                   # Engine, orchestrator & security test suite (npm run test:engine)
 ├── .env.example                   # Optional search API key placeholders
-├── LinkResurrector-v1.0.1.zip     # Packed extension ZIP (ready for Load unpacked)
+├── LinkResurrector-v1.1.1.zip     # Packed extension ZIP (ready for Load unpacked)
 ├── LICENSE                        # MIT License (Copyright 2026 Swastik Mazumdar)
 └── package.json                   # Build, test, setup & packaging scripts
 ```
@@ -188,5 +188,5 @@ LinkResurrector/
 ---
 
 <div align="center">
-  <b>LinkResurrector v1.0.1</b> • Built by Swastik Mazumdar • MIT Licensed
+  <b>LinkResurrector v1.1.1</b> • Built by Swastik Mazumdar • MIT Licensed
 </div>

@@ -23,11 +23,11 @@ import { ERROR_CODES, LrError } from '../../server/src/util/errors.js';
 
 const BROWSER_ENGINE_CONFIG = {
   maxDepth: 4,
-  timeBudgetMs: 90_000,
+  timeBudgetMs: 45_000,
   maxCandidatesPerGeneration: 6,
   maxAlternativeBranches: 3,
-  maxSnapshotsAnalyzed: 4,
-  fetchTimeoutMs: 10_000,
+  maxSnapshotsAnalyzed: 3,
+  fetchTimeoutMs: 7_000,
   maxResponseBytes: 512 * 1024,
   maxRedirects: 5,
   minConfidenceToRecurse: 60,
@@ -36,8 +36,8 @@ const BROWSER_ENGINE_CONFIG = {
   wayback: {
     cdxEndpoint: 'https://web.archive.org/cdx/search/cdx',
     webEndpoint: 'https://web.archive.org/web/',
-    minIntervalMs: 1_500,
-    maxCdxRows: 40,
+    minIntervalMs: 800,
+    maxCdxRows: 25,
   },
   mentions: {
     reddit: 'https://www.reddit.com/search.json',
@@ -120,7 +120,41 @@ export function createBrowserFetcher(defaults = {}) {
       }
       clearTimeout(timer);
 
-      if (response.type === 'opaqueredirect' || response.status === 0) {
+      if (response.type === 'opaqueredirect') {
+        // Chrome's Fetch API hides 3xx Location headers in 'manual' mode and returns
+        // an opaque redirect (status 0) even for normal public redirects like
+        // youtube.com -> www.youtube.com or meet.google.com -> accounts/workspace.
+        // Re-fetch with 'follow' (still credentials: 'omit' and no-referrer) and
+        // SSRF-validate the resulting final URL before reading the body.
+        const followController = new AbortController();
+        const followTimer = setTimeout(() => followController.abort('timeout'), timeoutMs);
+        try {
+          response = await fetchFn(current.href, {
+            method,
+            headers: safeHeaders,
+            body: method !== 'GET' && method !== 'HEAD' ? options.body : undefined,
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            redirect: 'follow',
+            signal: followController.signal,
+          });
+        } catch (error) {
+          clearTimeout(followTimer);
+          if (error instanceof LrError) throw error;
+          if (followController.signal.aborted) {
+            throw new LrError(ERROR_CODES.CONNECTION_TIMEOUT, `Timed out after ${timeoutMs}ms`);
+          }
+          throw new LrError(ERROR_CODES.CONNECTION_REFUSED, String(error?.message || 'Network request failed.'));
+        }
+        clearTimeout(followTimer);
+        if (response.status === 0) {
+          throw new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Opaque response refused — target could not be SSRF-validated.');
+        }
+        chain.push({ url: current.href, status: 302, location: response.url || null });
+        break;
+      }
+
+      if (response.status === 0) {
         throw new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Opaque redirect refused — target could not be SSRF-validated.');
       }
 
@@ -242,7 +276,7 @@ export function getBrowserEngine() {
     async health() {
       return {
         ok: true,
-        version: '1.0.1',
+        version: '1.1.1',
         runtime: 'extension-builtin',
         searchCoverage: 'reduced',
         mentionSources: mentions.sources,

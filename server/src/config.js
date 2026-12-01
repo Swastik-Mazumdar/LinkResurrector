@@ -62,13 +62,13 @@ export const config = {
 
   /* Recursion + resource budgets (Phases 11) */
   maxDepth: num('LR_MAX_DEPTH', 4),
-  timeBudgetMs: num('LR_TIME_BUDGET_MS', 90_000),
+  timeBudgetMs: num('LR_TIME_BUDGET_MS', 45_000),
   maxCandidatesPerGeneration: num('LR_MAX_CANDIDATES', 6),
   maxAlternativeBranches: num('LR_MAX_ALTERNATIVE_BRANCHES', 3),
-  maxSnapshotsAnalyzed: num('LR_MAX_SNAPSHOTS_ANALYZED', 4),
+  maxSnapshotsAnalyzed: num('LR_MAX_SNAPSHOTS_ANALYZED', 3),
 
   /* Per-request safety (Phase 12) */
-  fetchTimeoutMs: num('LR_FETCH_TIMEOUT_MS', 12_000),
+  fetchTimeoutMs: num('LR_FETCH_TIMEOUT_MS', 8_000),
   maxResponseBytes: num('LR_MAX_RESPONSE_BYTES', 4 * 1024 * 1024),
   maxRedirects: num('LR_MAX_REDIRECTS', 8),
 
@@ -95,8 +95,8 @@ export const config = {
     cdxEndpoint:
       process.env.LR_CDX_ENDPOINT || 'https://web.archive.org/cdx/search/cdx',
     webEndpoint: process.env.LR_WAYBACK_WEB || 'https://web.archive.org/web/',
-    minIntervalMs: num('LR_WAYBACK_INTERVAL_MS', 1_500),
-    maxCdxRows: num('LR_CDX_MAX_ROWS', 40),
+    minIntervalMs: num('LR_WAYBACK_INTERVAL_MS', 800),
+    maxCdxRows: num('LR_CDX_MAX_ROWS', 25),
   },
 
   /* Search providers (Phase 7) — credentials via env, never in code */

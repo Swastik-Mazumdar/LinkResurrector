@@ -19,7 +19,7 @@ import { isInfraHost } from '../util/html.js';
 import { registrableDomain } from '../util/url.js';
 
 const SHARED_CERT_INFRA_PATTERN = /(?:cloudflaressl\.com|cloudflare\.com|fastly\.net|cloudfront\.net|herokuapp\.com|netlify\.app|vercel\.app|github\.io|akamaized\.net|azurewebsites\.net|appspot\.com|incapdns\.net|impervadns\.net)$/i;
-const PUBLIC_API_USER_AGENT = 'LinkResurrector/1.0.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+const PUBLIC_API_USER_AGENT = 'LinkResurrector/1.1.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
 const DAY_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function stripUrlForPublicApi(rawUrl) {
