@@ -53,11 +53,12 @@ export function createWaybackClient({ fetcher, config, logger }) {
       limit: String(wayback.maxCdxRows),
     });
 
+    const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
     let response;
     try {
       response = await gate(() =>
         fetcher(`${wayback.cdxEndpoint}?${params}`, {
-          timeoutMs: config.fetchTimeoutMs,
+          timeoutMs: waybackTimeoutMs,
           maxBytes: config.maxResponseBytes,
           headers: { accept: 'application/json', 'user-agent': WAYBACK_USER_AGENT },
         })
@@ -132,10 +133,12 @@ export function createWaybackClient({ fetcher, config, logger }) {
   /** Fetches the raw (id_) archived content of a snapshot. */
   async function fetchSnapshotContent(snapshot) {
     const playbackFree = `${wayback.webEndpoint}${snapshot.timestamp}id_/${snapshot.original}`;
+    const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
     return gate(() =>
       fetcher(playbackFree, {
-        timeoutMs: config.fetchTimeoutMs,
+        timeoutMs: waybackTimeoutMs,
         maxBytes: config.maxResponseBytes,
+        truncateOnOverflow: true,
         headers: { accept: 'text/html', 'user-agent': WAYBACK_USER_AGENT },
       })
     );

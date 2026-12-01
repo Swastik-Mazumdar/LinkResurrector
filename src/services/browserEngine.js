@@ -23,7 +23,7 @@ import { ERROR_CODES, LrError } from '../../server/src/util/errors.js';
 
 const BROWSER_ENGINE_CONFIG = {
   maxDepth: 4,
-  timeBudgetMs: 45_000,
+  timeBudgetMs: 75_000,
   maxCandidatesPerGeneration: 6,
   maxAlternativeBranches: 3,
   maxSnapshotsAnalyzed: 3,

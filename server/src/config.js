@@ -62,7 +62,7 @@ export const config = {
 
   /* Recursion + resource budgets (Phases 11) */
   maxDepth: num('LR_MAX_DEPTH', 4),
-  timeBudgetMs: num('LR_TIME_BUDGET_MS', 45_000),
+  timeBudgetMs: num('LR_TIME_BUDGET_MS', 75_000),
   maxCandidatesPerGeneration: num('LR_MAX_CANDIDATES', 6),
   maxAlternativeBranches: num('LR_MAX_ALTERNATIVE_BRANCHES', 3),
   maxSnapshotsAnalyzed: num('LR_MAX_SNAPSHOTS_ANALYZED', 3),
