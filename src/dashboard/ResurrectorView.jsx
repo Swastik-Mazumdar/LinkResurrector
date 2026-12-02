@@ -105,18 +105,24 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
   const openTargetHref = verifiedHref || originalHref;
 
   return (
-    <div className="space-y-5">
-      <motion.form
+    <div className="space-y-6">
+      <form
         onSubmit={handleSubmit}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: EASE }}
-        className="rounded-2xl border border-white/10 bg-panel/90 p-5 shadow-card"
+        className="lr-surface space-y-3 rounded-lg border border-white/[0.09] bg-panel p-4"
       >
-        <label htmlFor="recovery-url" className="block text-sm font-medium text-white">
-          URL to investigate
-        </label>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="recovery-url" className="text-xs font-medium text-zinc-300">
+            Target URL
+          </label>
+          <span className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500" role="status">
+            <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+            {health?.ok
+              ? `${health.runtime === 'daemon' ? 'Daemon ready' : health.runtime === 'native-messaging' ? 'Native helper ready' : 'Engine ready'}${health.searchCoverage === 'full' ? ' · full web search' : ''}`
+              : 'Connecting…'}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row">
           <input
             id="recovery-url"
             type="url"
@@ -124,69 +130,51 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             placeholder="https://old-domain.example/article"
-            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-obsidian px-3.5 py-2.5 text-sm text-white outline-none transition-colors placeholder:text-zinc-500 focus:border-crimson/60"
+            className="min-w-0 flex-1 rounded-md border border-white/10 bg-obsidian px-3 py-2 font-mono text-[13px] text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-accent"
           />
-          <button
-            type="submit"
-            disabled={working}
-            className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-crimson px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-crimson-deep active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
-          >
-            <Icon name={working ? 'refresh' : 'activity'} className={`h-4 w-4 ${working ? 'animate-spin' : ''}`} />
-            {working ? 'Investigating…' : 'Resurrect URL'}
-          </button>
-        </div>
-
-        <label className="mt-3 flex items-center justify-between gap-3 text-xs text-zinc-500">
-          Save result under
           <select
             aria-label="Recovery result category"
             value={category}
             onChange={(event) => setCategory(event.target.value)}
-            className="rounded-lg border border-white/10 bg-obsidian px-2.5 py-1.5 text-xs text-white outline-none focus:border-crimson/50"
+            className="rounded-md border border-white/10 bg-obsidian px-2.5 py-2 text-xs text-zinc-300 outline-none focus:border-accent"
           >
             <option value="Auto">Auto-Categorize</option>
             {LINK_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-        </label>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500" role="status">
-          <div className="flex items-center gap-2">
-            <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-            {health?.ok
-              ? `${health.runtime === 'daemon' ? 'Daemon connected' : health.runtime === 'native-messaging' ? 'Native helper connected' : 'Engine ready'}${health.searchCoverage === 'full' ? ' · Full web search' : ''}`
-              : 'Connecting…'}
-          </div>
+          <button
+            type="submit"
+            disabled={working}
+            className="flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-deep active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
+          >
+            <Icon name={working ? 'refresh' : 'activity'} className={`h-3.5 w-3.5 ${working ? 'animate-spin' : ''}`} />
+            {working ? 'Investigating…' : 'Resurrect URL'}
+          </button>
         </div>
-      </motion.form>
+      </form>
 
-      {/* Live 3-Step Resurrection Stepper */}
+      {/* Inline 3-Step Track */}
       {(working || result) && (() => {
         const activeIdx = getStepIndex(working ? phase : (result?.status || 'completed'));
         return (
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          <div className="grid grid-cols-1 divide-y divide-white/[0.08] border-b border-white/[0.08] pb-3 sm:grid-cols-3 sm:divide-y-0 sm:divide-x">
             {THREE_STEPS.map((step, idx) => {
               const done = activeIdx > idx || (!working && result);
               const current = working && activeIdx === idx;
               return (
-                <div
-                  key={step.id}
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs transition-colors duration-200 ${
-                    current
-                      ? 'border-crimson/50 bg-crimson/10 text-white'
-                      : done
-                        ? 'border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-300'
-                        : 'border-white/10 bg-panel/80 text-zinc-500'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider">
-                    <span>Step {step.id} of {THREE_STEPS.length}</span>
-                    {done ? (
-                      <Icon name="check" className="h-3 w-3 text-emerald-400" />
-                    ) : current ? (
-                      <span className="h-2 w-2 animate-pulse-dot rounded-full bg-crimson" />
-                    ) : null}
+                <div key={step.id} className="flex items-center justify-between px-3 py-1.5 sm:py-0 sm:first:pl-0 sm:last:pr-0">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono text-[11px] text-zinc-500">0{step.id}</span>
+                    <span className={`font-medium ${current ? 'text-white' : done ? 'text-zinc-200' : 'text-zinc-500'}`}>
+                      {step.title}
+                    </span>
                   </div>
-                  <div className="mt-1 font-medium text-white">{step.title}</div>
+                  {done ? (
+                    <Icon name="check" className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : current ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse-dot" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
+                  )}
                 </div>
               );
             })}
@@ -196,33 +184,31 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
 
       {(working || error) && (
         <motion.div
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: EASE }}
-          className="rounded-xl border border-crimson/25 bg-crimson/[0.06] p-4"
+          transition={{ duration: 0.18, ease: EASE }}
+          className="border-l-2 border-accent pl-3.5 py-1"
         >
-          <div className="flex items-center gap-2 text-sm font-medium text-white">
-            {working && <span className="h-3.5 w-3.5 animate-spin rounded-full border border-crimson border-t-transparent" />}
+          <div className="flex items-center gap-2 text-xs font-medium text-white">
+            {working && <span className="h-3 w-3 animate-spin rounded-full border border-accent border-t-transparent" />}
             {error ? 'Recovery could not run' : (PHASE_LABELS[phase] ?? phase ?? 'Initializing recovery')}
           </div>
-          {detail && <p className="mt-1 break-words text-xs text-zinc-400">{detail}</p>}
-          {error && <p className="mt-1 text-xs text-crimson">{error}</p>}
+          {detail && <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-500">{detail}</p>}
+          {error && <p className="mt-0.5 text-xs text-rose-400">{error}</p>}
         </motion.div>
       )}
 
-      {/* Single Result Card Only (No migration chain or auxiliary cards below) */}
+      {/* Result Only — single flat section with zero extra cards below */}
       {!working && result && (
         <motion.section
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.26, ease: EASE }}
-          className={`rounded-2xl border bg-panel/90 p-6 shadow-card ${
-            verified || originalLive ? 'border-emerald-500/30' : 'border-crimson/35'
-          }`}
+          transition={{ duration: 0.22, ease: EASE }}
+          className="lr-surface rounded-lg border border-white/[0.09] bg-panel p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex items-center gap-2 text-[14px] font-semibold text-white">
                 <Icon
                   name={verified || originalLive ? 'check' : 'lock'}
                   className={`h-4 w-4 ${
@@ -230,26 +216,26 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
                       ? 'text-emerald-400'
                       : finalResult?.isLastKnownUrl
                         ? 'text-amber-400'
-                        : 'text-crimson'
+                        : 'text-rose-400'
                   }`}
                 />
                 {verified
-                  ? 'Latest verified successor'
+                  ? 'Verified successor'
                   : finalResult?.isLastKnownUrl
                     ? 'Last known URL before shutdown (Locked)'
                     : originalLive
-                      ? 'Original URL is live'
+                      ? 'Original URL is active'
                       : result.status === 'partial'
                         ? 'Unverified candidate (Locked)'
                         : 'No verified successor'}
               </div>
 
-              <div className="mt-3">
+              <div>
                 {originalLive && originalHref ? (
                   <button
                     type="button"
                     onClick={() => onOpenExternal?.(originalHref)}
-                    className="inline-flex items-center gap-1.5 break-all text-left text-xs text-emerald-300 hover:underline focus:outline-none"
+                    className="inline-flex items-center gap-1.5 break-all text-left font-mono text-xs text-emerald-300 hover:underline focus:outline-none"
                   >
                     <span>Original: {originalHref}</span>
                     <Icon name="external" className="h-3 w-3 shrink-0" />
@@ -258,68 +244,68 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
                   <span
                     {...NO_COPY_HANDLERS}
                     title="Original unreachable address is locked and cannot be copied or opened"
-                    className="inline-flex max-w-full cursor-not-allowed items-center gap-1.5 break-all text-xs text-zinc-500 line-through select-none"
+                    className="inline-flex max-w-full cursor-not-allowed items-center gap-1.5 break-all font-mono text-xs text-zinc-500 line-through select-none"
                   >
                     <Icon name="lock" className="h-3 w-3 shrink-0" />
-                    <span>Original: {result.originalUrl}</span>
+                    <span>{result.originalUrl}</span>
                   </span>
                 )}
               </div>
 
               {verified && verifiedHref ? (
-                <div className="mt-3 space-y-2">
+                <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
                   <button
                     type="button"
                     onClick={() => onOpenExternal?.(verifiedHref)}
-                    className="inline-flex items-center gap-1.5 break-all text-left text-base font-semibold text-crimson transition-colors hover:text-white focus:outline-none"
+                    className="inline-flex items-center gap-1.5 break-all text-left font-mono text-[14px] font-medium text-sky-300 transition-colors hover:text-white focus:outline-none"
                   >
                     <span>{verifiedHref}</span>
-                    <Icon name="external" className="h-4 w-4 shrink-0" />
+                    <Icon name="external" className="h-3.5 w-3.5 shrink-0" />
                   </button>
-                  <div className="text-xs tabular-nums text-zinc-400">
-                    Heuristic confidence: {finalResult.confidenceScore}/100 · {finalResult.pageRecovered ? 'matching page recovered' : 'website identified; exact page not confirmed'}
+                  <div className="font-mono text-[11px] tabular-nums text-zinc-400">
+                    Confidence {finalResult.confidenceScore}/100 · {finalResult.pageRecovered ? 'matching page recovered' : 'domain verified'}
                   </div>
                 </div>
               ) : finalResult?.isLastKnownUrl ? (
-                <div className="mt-3 space-y-2">
+                <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
                   <div
                     {...NO_COPY_HANDLERS}
                     title="Last known URL is locked against opening or copying"
-                    className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 text-sm font-medium text-amber-300 select-none"
+                    className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 font-mono text-xs text-amber-300 select-none"
                   >
-                    <Icon name="lock" className="h-4 w-4 shrink-0" />
+                    <Icon name="lock" className="h-3.5 w-3.5 shrink-0" />
                     <span className="break-all">{finalResult.url}</span>
                   </div>
                   <div className="text-xs text-zinc-400">
-                    Site permanently shut down · {finalResult.message ?? 'Last known address tracked before shutdown (locked).'}
+                    Site permanently shut down · {finalResult.message ?? 'Last known address locked.'}
                   </div>
                 </div>
               ) : result.finalResult?.url ? (
-                <div className="mt-3 space-y-2">
+                <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
                   <div
                     {...NO_COPY_HANDLERS}
                     title="Unverified candidate is locked and cannot be copied or opened"
-                    className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-sm text-zinc-400 select-none"
+                    className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.025] px-3 py-2 font-mono text-xs text-zinc-400 select-none"
                   >
-                    <Icon name="lock" className="h-4 w-4 shrink-0 text-zinc-500" />
+                    <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                     <span className="break-all tabular-nums">
-                      Unverified candidate (locked): {result.finalResult.url} ({result.finalResult.confidenceScore}/100)
+                      {result.finalResult.url} ({result.finalResult.confidenceScore}/100)
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500">
-                    Unverified links stay locked and cannot be opened or copied.
+                    Candidate did not reach verification threshold and stays locked.
                   </p>
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-zinc-400">
+                <p className="border-t border-white/[0.08] pt-3 text-xs text-zinc-400">
                   {originalLive
-                    ? 'The submitted URL is responding; no resurrection was needed.'
-                    : 'The available evidence did not establish a current legitimate successor.'}
+                    ? 'The URL responded cleanly — no migration needed.'
+                    : 'No verifiable active successor could be confirmed.'}
                 </p>
               )}
 
-              <div className="mt-3 text-xs text-zinc-500">
-                Original status: {result.originalStatus?.reason ?? 'unknown'}
+              <div className="font-mono text-[11px] text-zinc-500">
+                Status: {result.originalStatus?.reason ?? 'unknown'}
                 {result.originalStatus?.httpStatus ? ` · HTTP ${result.originalStatus.httpStatus}` : ''}
               </div>
             </div>
@@ -328,10 +314,10 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
               <button
                 type="button"
                 onClick={() => onOpenExternal?.(openTargetHref)}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 active:scale-[0.98]"
+                className="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-deep"
               >
+                <span>Open Website</span>
                 <Icon name="external" className="h-3.5 w-3.5" />
-                Open Website
               </button>
             )}
           </div>

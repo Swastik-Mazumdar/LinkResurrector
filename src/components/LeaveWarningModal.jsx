@@ -6,8 +6,8 @@ import { domainOf, safeHref } from '../lib/format.js';
 const EASE = [0.22, 1, 0.36, 1];
 
 /**
- * Confirmation modal shown whenever the user triggers navigation outside the extension
- * to an external website that has not been added to their Settings whitelist.
+ * Navigation confirmation dialog displayed whenever leaving the extension
+ * toward a website not on the user's Settings whitelist.
  */
 export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, compact = false }) {
   const safeTarget = safeHref(targetUrl);
@@ -33,57 +33,52 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: EASE }}
+          transition={{ duration: 0.16, ease: EASE }}
           onClick={onCancel}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
         >
           <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            initial={{ opacity: 0, y: 8, scale: 0.99 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: EASE }}
+            exit={{ opacity: 0, y: 4, scale: 0.99 }}
+            transition={{ duration: 0.2, ease: EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full rounded-2xl border border-white/15 bg-panel shadow-modal ${
-              compact ? 'max-w-[376px] p-4' : 'max-w-md p-6'
+            className={`w-full rounded-lg border border-white/15 bg-panel shadow-modal ${
+              compact ? 'max-w-[368px] p-4' : 'max-w-[440px] p-5'
             }`}
           >
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-400">
-                <Icon name="alert-triangle" className="h-5 w-5" />
-              </div>
+            <div className="flex items-start gap-2.5">
+              <Icon name="alert-triangle" className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
               <div className="min-w-0 flex-1">
                 <h3
                   id="lr-leave-warning-title"
-                  className={`${compact ? 'text-sm' : 'text-[15px]'} font-semibold tracking-tight text-white`}
+                  className={`${compact ? 'text-[13px]' : 'text-sm'} font-semibold tracking-tight text-white`}
                 >
                   You are about to leave the extension and go to a website
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {host
-                    ? `This opens ${host} in a new browser tab outside LinkResurrector.`
-                    : 'This opens an external website in a new browser tab.'}
+                    ? `Confirm opening ${host} in a new browser tab.`
+                    : 'Confirm opening this external destination in a new tab.'}
                 </p>
               </div>
             </div>
 
-            <div className="mt-3.5 rounded-xl border border-white/10 bg-obsidian/70 px-3 py-2.5">
-              <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                Destination URL
-              </div>
-              <div className="mt-1 break-all font-mono text-[11px] leading-relaxed text-zinc-200 select-all">
+            <div className="mt-3.5 rounded-md border border-white/[0.08] bg-obsidian px-3 py-2">
+              <div className="font-mono text-[11.5px] leading-relaxed text-zinc-200 break-all select-all">
                 {validTarget ? safeTarget : 'Blocked unsafe URL'}
               </div>
             </div>
 
             <p className="mt-2.5 text-[11px] text-zinc-500">
-              Tip: Add trusted saved sites to your whitelist in Settings to open them directly without this notice.
+              Saved links added to your Settings whitelist open directly without this confirmation.
             </p>
 
-            <div className="mt-4 flex items-center justify-end gap-2">
+            <div className="mt-4 flex items-center justify-end gap-2 border-t border-white/[0.08] pt-3.5">
               <button
                 type="button"
                 onClick={onCancel}
-                className="rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+                className="rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.04] hover:text-white"
               >
                 Stay Here
               </button>
@@ -91,10 +86,10 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
                 type="button"
                 disabled={!validTarget}
                 onClick={() => validTarget && onConfirm?.(safeTarget)}
-                className="flex items-center gap-1.5 rounded-lg bg-crimson px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-crimson-deep disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Icon name="external" className="h-3.5 w-3.5" />
-                Continue to Website
+                <span>Continue</span>
+                <Icon name="external" className="h-3 w-3" />
               </button>
             </div>
           </motion.div>

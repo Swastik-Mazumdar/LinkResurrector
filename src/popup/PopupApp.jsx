@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import Logo from '../components/Logo.jsx';
 import Icon from '../components/Icon.jsx';
 import Toggle from '../components/Toggle.jsx';
@@ -19,8 +18,6 @@ import {
 } from '../services/linkService.js';
 import { applyThemeToDocument, loadWallpaperMedia } from '../services/appearanceService.js';
 import { countByStatus, domainOf, timeAgo } from '../lib/format.js';
-
-const EASE = [0.22, 1, 0.36, 1];
 
 const NO_COPY_HANDLERS = {
   draggable: false,
@@ -71,7 +68,6 @@ export default function PopupApp() {
       setLinks(await getLinks());
       await syncSettingsAndMedia();
 
-      // Auto-detect current active tab as a starting convenience
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         try {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -181,7 +177,7 @@ export default function PopupApp() {
         if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
           chrome.runtime.sendMessage({ type: 'LR_RECOVER_LINK', linkId: result.link.id }, () => void chrome.runtime.lastError);
         }
-        flash('Link saved to vault — checking now');
+        flash('Link saved — checking status');
         setUrlInput('');
         setTitleInput('');
       } else {
@@ -205,9 +201,16 @@ export default function PopupApp() {
   const wallpaperSrc = wallpaper.mediaUrl || wallpaper.snapshotDataUrl;
   const hasWallpaper = wallpaper.kind !== 'none' && Boolean(wallpaperSrc);
 
+  const filterTabs = [
+    { id: 'all', label: 'All', count: links.length, tone: 'text-white' },
+    { id: 'active', label: 'Active', count: activeCount, tone: 'text-emerald-400' },
+    { id: 'resurrected', label: 'Moved', count: resurrectedCount, tone: 'text-sky-300' },
+    { id: 'dead', label: 'Dead', count: deadCount, tone: 'text-rose-400' },
+  ];
+
   return (
-    <div className={`relative w-[390px] min-h-[480px] overflow-hidden bg-obsidian p-4 text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
-      {/* Wallpaper Background Layer rendered at crisp HD quality without blur filter */}
+    <div className={`relative w-[392px] min-h-[480px] overflow-hidden bg-obsidian p-3.5 text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+      {/* Wallpaper layer rendered cleanly without blur */}
       {hasWallpaper && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           {wallpaper.kind === 'video' && wallpaper.mediaUrl && wallpaper.isObjectUrl !== false ? (
@@ -226,384 +229,212 @@ export default function PopupApp() {
           <div
             className={`absolute inset-0 ${
               theme === 'light'
-                ? 'bg-gradient-to-b from-white/35 via-white/25 to-white/45'
-                : 'bg-gradient-to-b from-black/30 via-black/20 to-black/45'
+                ? 'bg-gradient-to-b from-white/45 via-white/35 to-white/55'
+                : 'bg-gradient-to-b from-black/40 via-black/30 to-black/50'
             }`}
           />
         </div>
       )}
 
-      <div className="relative z-10">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <Logo size="sm" />
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
-            v1.2.0
-          </span>
+      <div className={`relative z-10 flex flex-col ${hasWallpaper ? 'lr-surface rounded-md p-2.5' : ''}`}>
+        {/* Top utility header with inline monitoring switch */}
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+          <div className="flex items-center gap-2">
+            <Logo size="sm" />
+            <span className="font-mono text-[10px] tabular-nums text-zinc-500">v1.2.0</span>
+          </div>
+
+          <div
+            className="flex items-center gap-2"
+            title={monitoring ? 'Continuous 404 monitoring active' : 'Automatic monitoring paused'}
+          >
+            <span className="text-[11px] font-medium text-zinc-400">
+              {monitoring ? 'Monitor on' : 'Paused'}
+            </span>
+            <Toggle on={monitoring} onChange={handleToggle} label="Toggle link monitoring" />
+          </div>
         </div>
 
-        {/* Monitoring toggle card */}
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: EASE }}
-          className="mt-3.5 flex items-center justify-between rounded-xl border border-white/10 bg-panel/90 px-3.5 py-3 shadow-card"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                monitoring
-                  ? 'border-crimson/40 bg-crimson/10 text-crimson'
-                  : 'border-white/10 text-zinc-500'
-              }`}
-            >
-              <Icon name="power" className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-white">Link Monitoring</div>
-              <div className="truncate text-[11px] text-zinc-500">
-                {monitoring ? 'Active — continuous 404 monitoring' : 'Paused — automatic checks suspended'}
-              </div>
-            </div>
-          </div>
-          <Toggle on={monitoring} onChange={handleToggle} label="Toggle link monitoring" />
-        </motion.div>
-
-        {/* Live counters */}
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.04, ease: EASE }}
-          className="mt-3 grid grid-cols-3 gap-2"
-        >
-          <button
-            type="button"
-            onClick={() => setListFilter((prev) => (prev === 'active' ? 'all' : 'active'))}
-            className={`rounded-xl border p-2.5 text-left transition-colors ${
-              listFilter === 'active'
-                ? 'border-emerald-500/45 bg-emerald-500/[0.1]'
-                : 'border-white/10 bg-panel/90 hover:border-white/20'
-            }`}
-          >
-            <div className="flex items-center gap-1 text-[9px] font-medium uppercase tracking-wider text-emerald-400">
-              <Icon name="shield" className="h-3 w-3" />
-              Active
-            </div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-white">
-              <AnimatedNumber value={activeCount} />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setListFilter((prev) => (prev === 'resurrected' ? 'all' : 'resurrected'))}
-            className={`rounded-xl border p-2.5 text-left transition-colors ${
-              listFilter === 'resurrected'
-                ? 'border-crimson/55 bg-crimson/[0.12]'
-                : 'border-white/10 bg-panel/90 hover:border-white/20'
-            }`}
-          >
-            <div className="flex items-center gap-1 text-[9px] font-medium uppercase tracking-wider text-crimson">
-              <Icon name="archive" className="h-3 w-3" />
-              Successors
-            </div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-crimson">
-              <AnimatedNumber value={resurrectedCount} />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setListFilter((prev) => (prev === 'dead' ? 'all' : 'dead'))}
-            className={`rounded-xl border p-2.5 text-left transition-colors ${
-              listFilter === 'dead'
-                ? 'border-crimson/45 bg-white/[0.06]'
-                : 'border-white/10 bg-panel/90 hover:border-white/20'
-            }`}
-          >
-            <div className="flex items-center gap-1 text-[9px] font-medium uppercase tracking-wider text-zinc-400">
-              <Icon name="x-circle" className="h-3 w-3" />
-              Dead
-            </div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-zinc-400">
-              <AnimatedNumber value={deadCount} />
-            </div>
-          </button>
-        </motion.div>
-
-        {/* Scrollable list of links */}
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.08, ease: EASE }}
-          className="mt-3 rounded-xl border border-white/10 bg-panel/90 p-2.5 shadow-card"
-        >
-          <div className="flex items-center justify-between pb-2 border-b border-white/5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-              <Icon name="link" className="h-3.5 w-3.5 text-crimson" />
-              <span>
-                {listFilter === 'dead'
-                  ? 'Permanently Dead'
-                  : listFilter === 'active'
-                    ? 'Active Links'
-                    : listFilter === 'resurrected'
-                      ? 'Verified Successors'
-                      : 'Saved Links'}
-              </span>
-              <span className="rounded-full bg-white/[0.08] px-1.5 py-0.2 text-[9px] tabular-nums text-zinc-400">
-                {displayList.length}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1 text-[10px]">
+        {/* Interactive hairline segmented counters / filter bar */}
+        <div className="grid grid-cols-4 divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          {filterTabs.map((tab) => {
+            const active = listFilter === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setListFilter('all')}
-                className={`rounded px-1.5 py-0.5 transition-colors ${
-                  listFilter === 'all'
-                    ? 'bg-white/15 font-medium text-white'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                onClick={() => setListFilter((prev) => (prev === tab.id && tab.id !== 'all' ? 'all' : tab.id))}
+                className={`relative flex flex-col items-start px-2.5 py-2 text-left transition-colors ${
+                  active ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
                 }`}
               >
-                All
+                <span className="text-[11px] font-medium text-zinc-400">{tab.label}</span>
+                <span className={`mt-0.5 text-base font-semibold tracking-tight tabular-nums ${tab.tone}`}>
+                  <AnimatedNumber value={tab.count} />
+                </span>
+                {active && <span className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" />}
               </button>
-              <button
-                type="button"
-                onClick={() => setListFilter('active')}
-                className={`rounded px-1.5 py-0.5 transition-colors ${
-                  listFilter === 'active'
-                    ? 'bg-emerald-500/20 font-medium text-emerald-300'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                Active
-              </button>
-              <button
-                type="button"
-                onClick={() => setListFilter('resurrected')}
-                className={`rounded px-1.5 py-0.5 transition-colors ${
-                  listFilter === 'resurrected'
-                    ? 'bg-crimson/20 font-medium text-crimson'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                Successors
-              </button>
-              <button
-                type="button"
-                onClick={() => setListFilter('dead')}
-                className={`rounded px-1.5 py-0.5 transition-colors ${
-                  listFilter === 'dead'
-                    ? 'bg-white/15 font-medium text-zinc-200'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                Dead
-              </button>
+            );
+          })}
+        </div>
+
+        {/* Dense hairline-divided list */}
+        <div className="max-h-[210px] divide-y divide-white/[0.06] overflow-y-auto">
+          {displayList.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-500">
+              {listFilter === 'dead'
+                ? 'No permanently dead links found.'
+                : listFilter === 'active'
+                  ? 'No active links found.'
+                  : listFilter === 'resurrected'
+                    ? 'No verified successor links found.'
+                    : 'No saved links yet.'}
             </div>
-          </div>
+          ) : (
+            displayList.map((link) => {
+              const isDead = link.status === 'dead';
+              const isResurrected = Boolean(!isDead && (link.status === 'resurrected' || (link.successorVerified && link.successorUrl)));
+              const targetUrl = isResurrected && link.successorUrl ? link.successorUrl : link.url;
+              const safeDestination = normalizeWhitelistUrl(targetUrl);
 
-          <div className="mt-2 max-h-[180px] space-y-1.5 overflow-y-auto pr-1">
-            {displayList.length === 0 ? (
-              <div className="py-4 text-center text-xs text-zinc-500">
-                {listFilter === 'dead'
-                  ? 'No permanently dead links found.'
-                  : listFilter === 'active'
-                    ? 'No active links found.'
-                    : listFilter === 'resurrected'
-                      ? 'No verified successor links found.'
-                      : 'No saved links found.'}
-              </div>
-            ) : (
-              displayList.map((link) => {
-                const isDead = link.status === 'dead';
-                const isResurrected = Boolean(!isDead && (link.status === 'resurrected' || (link.successorVerified && link.successorUrl)));
-                const targetUrl = isResurrected && link.successorUrl ? link.successorUrl : link.url;
-                const safeDestination = normalizeWhitelistUrl(targetUrl);
-
-                if (isDead || !safeDestination) {
-                  return (
-                    <div
-                      key={link.id}
-                      {...NO_COPY_HANDLERS}
-                      title="Permanently Dead: locked against opening or copying"
-                      className="flex cursor-not-allowed items-center gap-2.5 rounded-lg border border-white/5 bg-white/[0.015] p-2 text-left opacity-75 select-none"
-                    >
-                      <SiteIcon url={targetUrl} title={link.title} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-medium text-zinc-400 line-through decoration-zinc-600">
-                            {link.title}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full border px-1.5 py-0.2 text-[9px] font-medium ${
-                              link.isLastKnownUrl
-                                ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                                : 'border-white/10 bg-white/[0.04] text-zinc-400'
-                            }`}
-                          >
-                            {link.isLastKnownUrl ? 'Locked · Dead' : 'Dead'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
-                          <span className="truncate">
-                            {link.isLastKnownUrl && link.lastKnownUrl
-                              ? `Last known (locked): ${domainOf(link.lastKnownUrl)}`
-                              : link.unverifiedSuccessorUrl
-                                ? `Unverified (locked): ${domainOf(link.unverifiedSuccessorUrl)}`
-                                : `Locked: ${domainOf(link.url)}`}
-                          </span>
-                          <span>·</span>
-                          <span className="shrink-0 tabular-nums">
-                            {timeAgo(link.lastChecked ?? link.addedAt)}
-                          </span>
-                        </div>
-                      </div>
-                      <Icon name="lock" className="h-3 w-3 shrink-0 text-zinc-500" />
-                    </div>
-                  );
-                }
-
+              if (isDead || !safeDestination) {
                 return (
-                  <button
+                  <div
                     key={link.id}
-                    type="button"
-                    onClick={() => handleOpenExternal(safeDestination)}
-                    title={isResurrected ? `Open verified successor: ${safeDestination}` : `Open website: ${safeDestination}`}
-                    className={`group flex w-full items-center gap-2.5 rounded-lg border p-2 text-left transition-colors ${
-                      isResurrected
-                        ? 'border-crimson/25 bg-crimson/[0.05] hover:border-crimson/45 hover:bg-crimson/[0.09]'
-                        : 'border-white/5 bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.05]'
-                    }`}
+                    {...NO_COPY_HANDLERS}
+                    title="Permanently Dead: locked against opening or copying"
+                    className="flex cursor-not-allowed items-center gap-2.5 py-2 px-1 opacity-75 select-none"
                   >
-                    <SiteIcon url={safeDestination} title={link.title} size="sm" />
+                    <SiteIcon url={targetUrl} title={link.title} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-white transition-colors group-hover:text-crimson">
-                          {link.title}
-                        </span>
-                        {isResurrected && (
-                          <span
-                            className={`shrink-0 rounded-full border px-1.5 py-0.2 text-[9px] font-medium ${
-                              link.exactItemInactive
-                                ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                                : 'border-crimson/35 bg-crimson/10 text-crimson'
-                            }`}
-                          >
-                            {link.exactItemInactive ? 'Switched' : 'Successor'}
-                          </span>
-                        )}
+                      <div className="truncate text-xs font-medium text-zinc-400 line-through decoration-zinc-600">
+                        {link.title}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                      <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-zinc-500">
                         <span className="truncate">
-                          {link.exactItemInactive
-                            ? `Switched to ${domainOf(link.successorUrl)}`
-                            : isResurrected
-                              ? domainOf(link.successorUrl)
+                          {link.isLastKnownUrl && link.lastKnownUrl
+                            ? `Last known (locked): ${domainOf(link.lastKnownUrl)}`
+                            : link.unverifiedSuccessorUrl
+                              ? `Unverified (locked): ${domainOf(link.unverifiedSuccessorUrl)}`
                               : domainOf(link.url)}
                         </span>
                         <span>·</span>
-                        <span className="shrink-0 tabular-nums text-zinc-500">
+                        <span className="shrink-0 tabular-nums">
                           {timeAgo(link.lastChecked ?? link.addedAt)}
                         </span>
-                        {isResurrected && link.confidenceScore != null && (
-                          <>
-                            <span>·</span>
-                            <span className="shrink-0 font-medium tabular-nums text-emerald-400">
-                              {link.confidenceScore}/100
-                            </span>
-                          </>
-                        )}
                       </div>
                     </div>
-                    <Icon
-                      name="external"
-                      className="h-3 w-3 shrink-0 text-zinc-500 opacity-60 transition-opacity group-hover:opacity-100"
-                    />
-                  </button>
+                    <Icon name="lock" className="h-3 w-3 shrink-0 text-rose-400/75" />
+                  </div>
                 );
-              })
-            )}
+              }
+
+              return (
+                <button
+                  key={link.id}
+                  type="button"
+                  onClick={() => handleOpenExternal(safeDestination)}
+                  title={isResurrected ? `Open verified successor: ${safeDestination}` : `Open website: ${safeDestination}`}
+                  className="group flex w-full items-center gap-2.5 py-2 px-1 text-left transition-colors hover:bg-white/[0.03]"
+                >
+                  <SiteIcon url={safeDestination} title={link.title} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium text-zinc-100 transition-colors group-hover:text-accent">
+                        {link.title}
+                      </span>
+                      {isResurrected && (
+                        <span className={`shrink-0 font-mono text-[10px] ${link.exactItemInactive ? 'text-amber-300' : 'text-sky-300'}`}>
+                          {link.exactItemInactive ? 'switched' : 'moved'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-zinc-500">
+                      <span className="truncate">
+                        {isResurrected ? `→ ${domainOf(link.successorUrl)}` : domainOf(link.url)}
+                      </span>
+                      <span>·</span>
+                      <span className="shrink-0 tabular-nums">
+                        {timeAgo(link.lastChecked ?? link.addedAt)}
+                      </span>
+                      {isResurrected && link.confidenceScore != null && (
+                        <>
+                          <span>·</span>
+                          <span className="shrink-0 text-emerald-400">
+                            {link.confidenceScore}/100
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <Icon
+                    name="external"
+                    className="h-3 w-3 shrink-0 text-zinc-600 transition-colors group-hover:text-zinc-300"
+                  />
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Compact Save Form */}
+        <form onSubmit={handleSaveLink} className="space-y-2 border-t border-white/[0.08] pt-3">
+          <div className="flex items-center gap-2 rounded-md border border-white/10 bg-panel px-2.5 py-1.5 focus-within:border-accent">
+            <Icon name="link" className="h-3 w-3 shrink-0 text-zinc-500" />
+            <input
+              type="url"
+              required
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="https://example.com"
+              className="w-full bg-transparent font-mono text-[11.5px] text-white placeholder:text-zinc-600 focus:outline-none"
+            />
           </div>
-        </motion.div>
 
-        {/* Save Website Link Form */}
-        <motion.form
-          onSubmit={handleSaveLink}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.12, ease: EASE }}
-          className="mt-3 space-y-2 rounded-xl border border-white/10 bg-panel/90 p-2.5 shadow-card"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-              <Icon name="plus" className="h-3.5 w-3.5 text-crimson" />
-              <span>Save Website Link</span>
-            </div>
-            <span className="text-[10px] text-zinc-500">Auto-filled or enter URL</span>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-obsidian px-2.5 py-1.5 focus-within:border-crimson/55 transition-colors">
-              <Icon name="link" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-              <input
-                type="url"
-                required
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://example.com"
-                className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-                placeholder="Website name (optional)"
-                className="flex-1 rounded-lg border border-white/10 bg-obsidian px-2 py-1 text-xs text-white placeholder:text-zinc-500 focus:border-crimson/55 focus:outline-none transition-colors"
-              />
-              <select
-                aria-label="Link category"
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-                className="rounded-lg border border-white/10 bg-obsidian px-2 py-1 text-xs text-zinc-300 outline-none focus:border-crimson/55"
-              >
-                <option value="Auto">Auto-Categorize</option>
-                {LINK_CATEGORIES.map((item) => (
-                  <option key={item} value={item}>{item}</option>
-                ))}
-              </select>
-            </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              placeholder="Title (optional)"
+              className="min-w-0 flex-1 rounded-md border border-white/10 bg-panel px-2.5 py-1 text-xs text-white placeholder:text-zinc-600 focus:border-accent focus:outline-none"
+            />
+            <select
+              aria-label="Link category"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="rounded-md border border-white/10 bg-panel px-2 py-1 text-xs text-zinc-300 outline-none focus:border-accent"
+            >
+              <option value="Auto">Auto</option>
+              {LINK_CATEGORIES.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
           </div>
 
           <button
             type="submit"
             disabled={saving || !urlInput.trim()}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-crimson px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-crimson-deep active:scale-[0.99] disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-deep disabled:opacity-50"
           >
             <Icon name={saving ? 'refresh' : 'plus'} className={`h-3.5 w-3.5 ${saving ? 'animate-spin' : ''}`} />
-            {saving ? 'Saving…' : 'Save & Check Website'}
+            {saving ? 'Saving…' : 'Save & Check Link'}
           </button>
-        </motion.form>
+        </form>
 
-        {/* Full Dashboard Link */}
-        <button
-          type="button"
-          onClick={handleOpenDashboard}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white active:scale-[0.99]"
-        >
-          <Icon name="external" className="h-3.5 w-3.5" />
-          Open Full Dashboard
-        </button>
-
-        {/* Footer */}
-        <div className="mt-3 flex items-center justify-between text-[10px] text-zinc-500">
-          <span className="tabular-nums">{links.length} saved links in vault</span>
-          <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-emerald-400" />
-            {AUTO_SYNC_LABEL}
+        {/* Quiet Footer Actions */}
+        <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
+          <button
+            type="button"
+            onClick={handleOpenDashboard}
+            className="inline-flex items-center gap-1 font-medium text-zinc-300 transition-colors hover:text-white"
+          >
+            <span>Open Dashboard</span>
+            <Icon name="external" className="h-3 w-3" />
+          </button>
+          <span className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            {links.length} · {AUTO_SYNC_LABEL}
           </span>
         </div>
 

@@ -10,8 +10,7 @@ function isPublicHostname(host) {
 }
 
 /**
- * Renders a website's favicon using Google's favicon service for public domains,
- * gracefully falling back to a clean initial letter badge.
+ * Clean unboxed favicon thumbnail with fallback initial badge for offline/non-public hosts.
  */
 export default function SiteIcon({ url, title, className = '', size = 'md' }) {
   const [failed, setFailed] = useState(false);
@@ -26,24 +25,25 @@ export default function SiteIcon({ url, title, className = '', size = 'md' }) {
     .charAt(0)
     .toUpperCase() || 'W';
 
-  const boxSize = size === 'sm' ? 'h-6 w-6 rounded-md text-[10px]' : 'h-8 w-8 rounded-lg text-xs';
-  const imgSize = size === 'sm' ? 'h-4 w-4' : 'h-4 w-4';
+  const boxSize = size === 'sm' ? 'h-4 w-4 text-[9px]' : 'h-4.5 w-4.5 text-[10px]';
+
+  if (!failed && faviconUrl) {
+    return (
+      <img
+        src={faviconUrl}
+        alt=""
+        loading="lazy"
+        className={`shrink-0 rounded-[3px] object-contain ${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} ${className}`}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
 
   return (
     <span
-      className={`flex shrink-0 items-center justify-center border border-white/10 bg-obsidian font-semibold text-crimson overflow-hidden ${boxSize} ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-[4px] bg-white/[0.06] font-mono font-semibold text-zinc-400 ${boxSize} ${className}`}
     >
-      {!failed && faviconUrl ? (
-        <img
-          src={faviconUrl}
-          alt=""
-          loading="lazy"
-          className={`${imgSize} object-contain rounded-xs`}
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <span>{cleanChar}</span>
-      )}
+      {cleanChar}
     </span>
   );
 }

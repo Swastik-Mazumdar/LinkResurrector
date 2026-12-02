@@ -10,7 +10,7 @@ import { LINK_CATEGORIES } from '../services/linkService.js';
 const EASE = [0.22, 1, 0.36, 1];
 
 /**
- * Shared Links dashboard supporting overview, full catalog, and dead-only filters.
+ * Clean hairline-structured vault views supporting Overview, Saved Links, and Dead · 404s.
  */
 export default function LinksView({
   links,
@@ -18,8 +18,8 @@ export default function LinksView({
   onDelete,
   onUpdateCategory,
   onOpenExternal,
-  emptyTitle,
-  emptyBody,
+  emptyTitle = 'No links saved',
+  emptyBody = 'Use the popup or Resurrector to add links to your vault.',
 }) {
   const [query, setQuery] = useState('');
   const counts = countByStatus(links);
@@ -64,54 +64,45 @@ export default function LinksView({
           animate="show"
           variants={{
             hidden: {},
-            show: { transition: { staggerChildren: 0.05 } },
+            show: { transition: { staggerChildren: 0.04 } },
           }}
-          className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+          className="lr-surface grid grid-cols-2 divide-y divide-white/[0.08] border-b border-white/[0.08] sm:grid-cols-4 sm:divide-y-0 sm:divide-x rounded-md"
         >
-          <StatCard label="Total Saved" value={links.length} icon="layers" sub="monitored URLs" />
-          <StatCard label="Active (200)" value={counts.active} icon="check" sub="verified reachable" />
-          <StatCard label="Resurrected" value={counts.resurrected} icon="archive" sub="verified successors" />
-          <StatCard label="Dead · 404s" value={counts.dead} icon="x-circle" sub="locked permanently dead" tone="danger" />
+          <StatCard label="Total saved" value={links.length} icon="layers" sub="monitored" />
+          <StatCard label="Active" value={counts.active} icon="check" sub="reachable" />
+          <StatCard label="Resurrected" value={counts.resurrected} icon="archive" sub="verified" />
+          <StatCard label="Dead · 404s" value={counts.dead} icon="lock" sub="locked" tone="danger" />
         </motion.div>
       )}
 
-      <motion.div
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: EASE }}
-      >
-        <SearchBar value={query} onChange={setQuery} resultCount={visible.length} />
-      </motion.div>
+      <SearchBar value={query} onChange={setQuery} resultCount={visible.length} />
 
       {visible.length === 0 ? (
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: EASE }}
-          className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-panel/60 py-14 text-center"
+          transition={{ duration: 0.2, ease: EASE }}
+          className="flex flex-col items-center justify-center py-16 text-center"
         >
-          <Icon name={filter === 'dead' ? 'shield' : 'link'} className="h-8 w-8 text-zinc-500" />
-          <p className="mt-3 text-sm font-medium text-white">
+          <Icon name={filter === 'dead' ? 'shield' : 'link'} className="h-6 w-6 text-zinc-600" />
+          <p className="mt-3 text-sm font-medium text-zinc-200">
             {query ? 'No links match your search' : emptyTitle}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            {query ? 'Try a different keyword or clear the search bar.' : emptyBody}
+          <p className="mt-1 max-w-sm text-xs text-zinc-500">
+            {query ? 'Try another domain, title keyword, or clear your filter.' : emptyBody}
           </p>
         </motion.div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-7">
           {groupedByCategory.map(([category, groupLinks]) => (
-            <div key={category} className="space-y-2.5">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-crimson" />
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                    {category}
-                  </h3>
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
-                    {groupLinks.length}
-                  </span>
-                </div>
+            <section key={category}>
+              <div className="mb-1 flex items-baseline justify-between border-b border-white/[0.08] pb-2">
+                <h3 className="text-[13px] font-semibold tracking-tight text-zinc-200">
+                  {category}
+                </h3>
+                <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                  {groupLinks.length}
+                </span>
               </div>
               <LinkTable
                 links={groupLinks}
@@ -119,7 +110,7 @@ export default function LinksView({
                 onUpdateCategory={onUpdateCategory}
                 onOpenExternal={onOpenExternal}
               />
-            </div>
+            </section>
           ))}
         </div>
       )}

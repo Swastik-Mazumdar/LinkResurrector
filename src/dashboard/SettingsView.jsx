@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
 import Toggle from '../components/Toggle.jsx';
@@ -17,8 +16,6 @@ import {
   updateSettings,
 } from '../services/linkService.js';
 import { shortenUrl } from '../lib/format.js';
-
-const EASE = [0.22, 1, 0.36, 1];
 
 export default function SettingsView({ links = [], onFlash, onSettingsChange }) {
   const [settings, setSettings] = useState(null);
@@ -52,7 +49,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
       const updated = await setTheme(nextTheme);
       setSettings(updated);
       onSettingsChange?.(updated);
-      onFlash?.(`Switched to ${nextTheme === 'light' ? 'Light' : 'Dark'} Mode`);
+      onFlash?.(`Switched to ${nextTheme === 'light' ? 'Light' : 'Dark'} theme`);
     } catch (err) {
       onFlash?.(err.message || 'Could not update theme', 'danger');
     }
@@ -71,8 +68,8 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
       onSettingsChange?.(latest);
       onFlash?.(
         meta.kind === 'video'
-          ? 'Live HD video wallpaper applied & crisp snapshot saved for popup'
-          : 'High-definition wallpaper applied to dashboard & popup'
+          ? 'Video wallpaper applied with HD snapshot for popup'
+          : 'HD wallpaper applied across dashboard and popup'
       );
     } catch (err) {
       onFlash?.(err.message || 'Wallpaper upload failed', 'danger');
@@ -167,165 +164,142 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
   const isLight = settings.theme === 'light';
 
   return (
-    <div className="space-y-6 pb-8">
-      {/* Theme & Wallpaper */}
-      <motion.section
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: EASE }}
-        className="rounded-2xl border border-white/10 bg-panel/90 p-6 shadow-card space-y-5"
-      >
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Icon name={isLight ? 'sun' : 'moon'} className="h-4 w-4 text-crimson" />
-            Theme
-          </h2>
-
-          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-obsidian p-1">
-            <button
-              type="button"
-              onClick={() => handleThemeSwitch('dark')}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                !isLight ? 'bg-crimson text-white' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Icon name="moon" className="h-3.5 w-3.5" />
-              Dark
-            </button>
-            <button
-              type="button"
-              onClick={() => handleThemeSwitch('light')}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                isLight ? 'bg-crimson text-white' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Icon name="sun" className="h-3.5 w-3.5" />
-              Light
-            </button>
-          </div>
+    <div className="lr-surface lr-surface-padded divide-y divide-white/[0.08] rounded-md pb-8">
+      {/* Row 1: Theme */}
+      <section className="flex flex-wrap items-center justify-between gap-4 py-5">
+        <div>
+          <h2 className="text-[13px] font-semibold text-white">Theme</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Choose surface contrast for the dashboard and popup.
+          </p>
         </div>
 
-        <div className="border-t border-white/10 pt-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-medium text-white">
-                <Icon name="image" className="h-4 w-4 text-crimson" />
-                Wallpaper
-                <span className="text-xs font-normal text-zinc-500">HD Image or Video</span>
-              </div>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                Displayed at native clarity across dashboard and 1080p snapshot in popup.
-              </p>
-            </div>
+        <div className="inline-flex rounded-md border border-white/10 bg-panel p-0.5">
+          <button
+            type="button"
+            onClick={() => handleThemeSwitch('dark')}
+            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 text-xs font-medium transition-colors ${
+              !isLight ? 'bg-accent text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Icon name="moon" className="h-3 w-3" />
+            Dark
+          </button>
+          <button
+            type="button"
+            onClick={() => handleThemeSwitch('light')}
+            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 text-xs font-medium transition-colors ${
+              isLight ? 'bg-accent text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Icon name="sun" className="h-3 w-3" />
+            Light
+          </button>
+        </div>
+      </section>
 
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime,video/ogg"
-                onChange={handleFileChange}
-                className="hidden"
-                aria-label="Upload wallpaper image or video"
-              />
+      {/* Row 2: Wallpaper */}
+      <section className="space-y-4 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-[13px] font-semibold text-white">Wallpaper</h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Stored locally as native media (1080p snapshot synced for popup).
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime,video/ogg"
+              onChange={handleFileChange}
+              className="hidden"
+              aria-label="Upload wallpaper image or video"
+            />
+            <button
+              type="button"
+              disabled={uploadingMedia}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+            >
+              <Icon name="upload" className={`h-3.5 w-3.5 ${uploadingMedia ? 'animate-pulse' : ''}`} />
+              {uploadingMedia ? 'Processing…' : 'Upload Media'}
+            </button>
+            {wallpaperPreview.kind !== 'none' && (
               <button
                 type="button"
-                disabled={uploadingMedia}
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 rounded-lg bg-crimson px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-crimson-deep active:scale-[0.98] disabled:opacity-50"
+                onClick={handleClearWallpaper}
+                className="flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-rose-500/40 hover:text-rose-400"
               >
-                <Icon name="upload" className={`h-3.5 w-3.5 ${uploadingMedia ? 'animate-pulse' : ''}`} />
-                {uploadingMedia ? 'Processing…' : 'Upload Picture / Video'}
+                Remove
               </button>
-              {wallpaperPreview.kind !== 'none' && (
-                <button
-                  type="button"
-                  onClick={handleClearWallpaper}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-crimson/50 hover:text-crimson"
-                >
-                  <Icon name="trash" className="h-3.5 w-3.5" />
-                  Remove
-                </button>
-              )}
+            )}
+          </div>
+        </div>
+
+        {wallpaperPreview.kind !== 'none' && (
+          <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-zinc-500">
+                <span>Dashboard</span>
+                <span className="truncate max-w-[180px]">{wallpaperPreview.fileName}</span>
+              </div>
+              <div className="relative h-32 w-full overflow-hidden rounded-md border border-white/[0.08]">
+                {wallpaperPreview.kind === 'video' && wallpaperPreview.mediaUrl ? (
+                  <video
+                    src={wallpaperPreview.mediaUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <img
+                    src={wallpaperPreview.mediaUrl || wallpaperPreview.snapshotDataUrl}
+                    alt="Dashboard wallpaper"
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-zinc-500">
+                <span>Popup</span>
+                {wallpaperPreview.kind === 'video' && <span>HD Frame</span>}
+              </div>
+              <div className="relative h-32 w-full overflow-hidden rounded-md border border-white/[0.08]">
+                {wallpaperPreview.snapshotDataUrl ? (
+                  <img
+                    src={wallpaperPreview.snapshotDataUrl}
+                    alt="Popup wallpaper"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-zinc-500">
+                    Snapshot unavailable
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+        )}
+      </section>
 
-          {wallpaperPreview.kind !== 'none' && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-white/10 bg-obsidian/70 p-3">
-                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                  <span className="flex items-center gap-1.5">
-                    <Icon name={wallpaperPreview.kind === 'video' ? 'video' : 'image'} className="h-3.5 w-3.5 text-crimson" />
-                    Dashboard
-                  </span>
-                  <span className="truncate max-w-[160px] text-zinc-500">{wallpaperPreview.fileName}</span>
-                </div>
-                <div className="relative h-36 w-full overflow-hidden rounded-lg border border-white/10">
-                  {wallpaperPreview.kind === 'video' && wallpaperPreview.mediaUrl ? (
-                    <video
-                      src={wallpaperPreview.mediaUrl}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <img
-                      src={wallpaperPreview.mediaUrl || wallpaperPreview.snapshotDataUrl}
-                      alt="Dashboard wallpaper"
-                      className="h-full w-full object-cover"
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-obsidian/70 p-3">
-                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                  <span className="flex items-center gap-1.5">
-                    <Icon name="image" className="h-3.5 w-3.5 text-emerald-400" />
-                    Popup
-                  </span>
-                  {wallpaperPreview.kind === 'video' && (
-                    <span className="text-[10px] text-zinc-500">HD Snapshot</span>
-                  )}
-                </div>
-                <div className="relative h-36 w-full overflow-hidden rounded-lg border border-white/10">
-                  {wallpaperPreview.snapshotDataUrl ? (
-                    <img
-                      src={wallpaperPreview.snapshotDataUrl}
-                      alt="Popup wallpaper"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-zinc-500">
-                      Snapshot unavailable
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </motion.section>
-
-      {/* Trusted Links Whitelist (Leave-Extension Warning Bypass) */}
-      <motion.section
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, delay: 0.04, ease: EASE }}
-        className="rounded-2xl border border-white/10 bg-panel/90 p-6 shadow-card space-y-4"
-      >
+      {/* Row 3: Trusted Whitelist */}
+      <section className="space-y-3.5 py-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <Icon name="shield" className="h-4 w-4 text-crimson" />
-              <h2 className="text-sm font-semibold text-white">Trusted Whitelist</h2>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
-                {leaveWhitelist.length} trusted
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-[13px] font-semibold text-white">Trusted Whitelist</h2>
+              <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                {leaveWhitelist.length} active
               </span>
             </div>
-            <p className="mt-1 text-xs text-zinc-400">
-              Sites selected from your saved links list skip the leave-extension warning when opened.
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Saved links enabled here open directly without triggering the leave-extension warning.
             </p>
           </div>
 
@@ -333,14 +307,14 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             <button
               type="button"
               onClick={handleClearWhitelist}
-              className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-crimson/40 hover:text-crimson"
+              className="text-xs font-medium text-zinc-400 transition-colors hover:text-rose-400"
             >
               Clear All
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-obsidian px-3 py-2 focus-within:border-crimson/55 transition-colors">
+        <div className="flex items-center gap-2 border-b border-white/[0.08] py-2 focus-within:border-accent/60">
           <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           <input
             type="text"
@@ -361,9 +335,9 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
           )}
         </div>
 
-        <div className="max-h-72 overflow-y-auto divide-y divide-white/5 rounded-xl border border-white/10 bg-obsidian/50">
+        <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06]">
           {eligibleSavedLinks.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="py-8 text-center text-xs text-zinc-500">
               {whitelistFilter
                 ? 'No non-dead saved links match your filter.'
                 : 'No eligible active or verified-successor links in your vault yet.'}
@@ -374,23 +348,23 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
               return (
                 <div
                   key={link.id}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-white/[0.025]"
+                  className="flex items-center justify-between gap-3 py-2.5 px-1 transition-colors hover:bg-white/[0.02]"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <SiteIcon url={link.targetUrl} title={link.title} size="sm" />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-white">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[13px] font-medium text-zinc-200">
                           {link.title}
                         </span>
                         {link.isResurrected && (
-                          <span className="shrink-0 rounded-full border border-crimson/35 bg-crimson/10 px-1.5 py-0.2 text-[9px] font-medium text-crimson">
-                            Successor
+                          <span className="shrink-0 font-mono text-[10px] text-sky-300">
+                            successor
                           </span>
                         )}
                       </div>
-                      <div className="truncate text-[11px] text-zinc-500">
-                        {shortenUrl(link.targetUrl, 58)}
+                      <div className="truncate font-mono text-[11px] text-zinc-500">
+                        {shortenUrl(link.targetUrl, 60)}
                       </div>
                     </div>
                   </div>
@@ -407,56 +381,47 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
         </div>
 
         {orphanedEntries.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <div className="text-[11px] font-medium text-zinc-400">
-              Saved whitelist URLs not currently shown above
+          <div className="border-t border-white/[0.06] pt-3">
+            <div className="mb-1.5 text-[11px] font-medium text-zinc-400">
+              Saved entries not currently in active vault
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-3">
               {orphanedEntries.map((entry) => (
                 <span
                   key={entry}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-300"
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-400"
                 >
-                  <span className="max-w-[240px] truncate">{shortenUrl(entry, 42)}</span>
+                  <span className="max-w-[260px] truncate">{shortenUrl(entry, 44)}</span>
                   <button
                     type="button"
                     onClick={() => handleRemoveWhitelistUrl(entry)}
                     aria-label={`Remove ${entry} from whitelist`}
-                    className="text-zinc-500 hover:text-crimson"
+                    className="text-zinc-500 hover:text-rose-400"
                   >
-                    <Icon name="x-circle" className="h-3.5 w-3.5" />
+                    <Icon name="x-circle" className="h-3 w-3" />
                   </button>
                 </span>
               ))}
             </div>
           </div>
         )}
-      </motion.section>
+      </section>
 
-      {/* Engine Status */}
-      <motion.section
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, delay: 0.08, ease: EASE }}
-        className="flex items-center justify-between rounded-2xl border border-white/10 bg-panel/90 px-6 py-4 shadow-card"
-      >
-        <div className="flex items-center gap-2 text-sm font-medium text-white">
-          <Icon name="monitor" className="h-4 w-4 text-crimson" />
-          Recovery Engine
+      {/* Row 4: Engine Runtime */}
+      <section className="flex items-center justify-between py-5">
+        <div>
+          <h2 className="text-[13px] font-semibold text-white">Recovery Engine</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Active local verification backend running for this browser profile.
+          </p>
         </div>
-        <span
-          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-            helperHealth?.ok
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
-              : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-          }`}
-        >
+        <span className="flex items-center gap-2 font-mono text-xs text-zinc-300">
           <span className={`h-1.5 w-1.5 rounded-full ${helperHealth?.ok ? 'bg-emerald-400' : 'bg-amber-400'}`} />
           {helperHealth?.ok
-            ? (helperHealth.runtime === 'daemon' ? 'Local Daemon' : helperHealth.runtime === 'native-messaging' ? 'Native Helper' : 'Ready')
+            ? (helperHealth.runtime === 'daemon' ? 'Local Daemon' : helperHealth.runtime === 'native-messaging' ? 'Native Helper' : 'Built-in Ready')
             : 'Initializing'}
         </span>
-      </motion.section>
+      </section>
     </div>
   );
 }

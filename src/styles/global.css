@@ -4,11 +4,12 @@
 
 :root {
   color-scheme: dark;
-  --lr-bg-rgb: 18 20 23;
-  --lr-panel-rgb: 25 28 33;
-  --lr-accent-rgb: 217 95 56;
-  --lr-accent-deep-rgb: 184 73 37;
-  --lr-text-rgb: 235 238 242;
+  --lr-bg-rgb: 11 12 14;
+  --lr-surface-rgb: 16 18 22;
+  --lr-elevated-rgb: 23 26 32;
+  --lr-accent-rgb: 94 139 255;
+  --lr-accent-deep-rgb: 74 118 232;
+  --lr-text-rgb: 238 240 243;
 }
 
 @layer base {
@@ -16,10 +17,11 @@
   body {
     @apply bg-obsidian text-frost antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    letter-spacing: -0.006em;
   }
 
   ::selection {
-    background: rgb(var(--lr-accent-rgb) / 0.28);
+    background: rgb(var(--lr-accent-rgb) / 0.25);
     color: #fff;
   }
 
@@ -31,147 +33,178 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.22);
-    border-radius: 9999px;
+    background: rgba(148, 163, 184, 0.2);
+    border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--lr-accent-rgb) / 0.55);
+    background: rgba(148, 163, 184, 0.38);
   }
 }
 
 /* ============================================================================
-   Warm Architectural Light Mode (html.theme-light)
+   Light Theme (html.theme-light)
    ============================================================================ */
 html.theme-light {
   color-scheme: light;
-  --lr-bg-rgb: 244 242 237;
-  --lr-panel-rgb: 252 251 248;
-  --lr-accent-rgb: 196 69 34;
-  --lr-accent-deep-rgb: 158 51 21;
-  --lr-text-rgb: 23 25 30;
+  --lr-bg-rgb: 250 250 251;
+  --lr-surface-rgb: 255 255 255;
+  --lr-elevated-rgb: 243 244 246;
+  --lr-accent-rgb: 37 99 235;
+  --lr-accent-deep-rgb: 29 78 216;
+  --lr-text-rgb: 17 19 24;
 }
 
 html.theme-light,
 html.theme-light body {
-  background-color: #f4f2ed !important;
-  color: #17191e !important;
+  background-color: #fafafb !important;
+  color: #111318 !important;
 }
 
 html.theme-light ::selection {
-  background: rgba(196, 69, 34, 0.2);
-  color: #17191e;
+  background: rgba(37, 99, 235, 0.16);
+  color: #111318;
 }
 
 html.theme-light .text-white {
-  color: #17191e !important;
+  color: #111318 !important;
 }
 
-/* Preserve white text on solid accent buttons */
-html.theme-light button.bg-crimson,
-html.theme-light a.bg-crimson,
-html.theme-light button.bg-crimson-deep,
-html.theme-light .bg-crimson.text-white {
+html.theme-light button.bg-accent,
+html.theme-light .bg-accent.text-white,
+html.theme-light button.bg-zinc-100,
+html.theme-light .bg-zinc-100.text-zinc-950 {
   color: #ffffff !important;
 }
 
+html.theme-light button.bg-zinc-100,
+html.theme-light .bg-zinc-100.text-zinc-950 {
+  background-color: #111318 !important;
+}
+
+html.theme-light .text-zinc-100 {
+  color: #111318 !important;
+}
 html.theme-light .text-zinc-200 {
-  color: #272a30 !important;
+  color: #1f2329 !important;
 }
 html.theme-light .text-zinc-300 {
-  color: #363a42 !important;
+  color: #323741 !important;
 }
 html.theme-light .text-zinc-400 {
-  color: #545b66 !important;
+  color: #525866 !important;
 }
 html.theme-light .text-zinc-500 {
   color: #6b7280 !important;
 }
 html.theme-light .text-zinc-600 {
-  color: #7b828e !important;
+  color: #7c8492 !important;
 }
 html.theme-light .text-emerald-300,
 html.theme-light .text-emerald-400 {
-  color: #157a54 !important;
+  color: #0f7653 !important;
+}
+html.theme-light .text-sky-300,
+html.theme-light .text-sky-400 {
+  color: #1d4ed8 !important;
 }
 html.theme-light .text-amber-300,
+html.theme-light .text-amber-300\/80,
 html.theme-light .text-amber-400 {
   color: #a16207 !important;
 }
 html.theme-light .text-rose-300,
-html.theme-light .text-rose-400 {
+html.theme-light .text-rose-400,
+html.theme-light .text-rose-400\/75,
+html.theme-light .text-rose-400\/80 {
   color: #be123c !important;
 }
 
+html.theme-light .border-white\/\[0\.06\],
+html.theme-light .border-white\/\[0\.07\],
+html.theme-light .border-white\/\[0\.08\],
+html.theme-light .border-white\/\[0\.09\],
 html.theme-light .border-white\/10 {
-  border-color: rgba(23, 25, 30, 0.1) !important;
+  border-color: rgba(17, 19, 24, 0.09) !important;
 }
-html.theme-light .border-white\/15 {
-  border-color: rgba(23, 25, 30, 0.14) !important;
+html.theme-light .border-white\/15,
+html.theme-light .border-white\/20,
+html.theme-light .hover\:border-white\/15:hover,
+html.theme-light .hover\:border-white\/20:hover,
+html.theme-light .hover\:border-white\/25:hover {
+  border-color: rgba(17, 19, 24, 0.2) !important;
 }
-html.theme-light .border-white\/20 {
-  border-color: rgba(23, 25, 30, 0.2) !important;
-}
-html.theme-light .border-white\/5 {
-  border-color: rgba(23, 25, 30, 0.06) !important;
+html.theme-light .divide-white\/\[0\.06\] > :not([hidden]) ~ :not([hidden]),
+html.theme-light .divide-white\/\[0\.08\] > :not([hidden]) ~ :not([hidden]),
+html.theme-light .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(17, 19, 24, 0.08) !important;
 }
 
-html.theme-light .bg-white\/5,
-html.theme-light .bg-white\/\[0\.05\],
-html.theme-light .bg-white\/\[0\.04\],
-html.theme-light .bg-white\/\[0\.03\],
 html.theme-light .bg-white\/\[0\.02\],
-html.theme-light .bg-white\/\[0\.01\] {
-  background-color: rgba(23, 25, 30, 0.035) !important;
+html.theme-light .bg-white\/\[0\.025\],
+html.theme-light .bg-white\/\[0\.03\],
+html.theme-light .bg-white\/\[0\.04\],
+html.theme-light .bg-white\/5 {
+  background-color: rgba(17, 19, 24, 0.03) !important;
+}
+html.theme-light .bg-white\/\[0\.06\],
+html.theme-light .bg-white\/10 {
+  background-color: rgba(17, 19, 24, 0.065) !important;
+}
+html.theme-light .bg-white\/\[0\.16\] {
+  background-color: rgba(17, 19, 24, 0.22) !important;
 }
 
-html.theme-light .hover\:bg-white\/10:hover,
-html.theme-light .hover\:bg-white\/\[0\.08\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.02\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.025\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.03\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.04\]:hover,
 html.theme-light .hover\:bg-white\/\[0\.05\]:hover,
-html.theme-light .hover\:bg-white\/5:hover {
-  background-color: rgba(23, 25, 30, 0.065) !important;
+html.theme-light .hover\:bg-white\/\[0\.06\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.08\]:hover {
+  background-color: rgba(17, 19, 24, 0.05) !important;
 }
 
-html.theme-light .hover\:text-white:hover {
-  color: #17191e !important;
+html.theme-light .hover\:text-white:hover,
+html.theme-light .hover\:text-zinc-200:hover,
+html.theme-light .group:hover .group-hover\:text-zinc-300 {
+  color: #111318 !important;
 }
 
 /* ============================================================================
    High-clarity Wallpaper Surface Panels
-   Note: The wallpaper background itself is never blurred so HD photos/videos stay sharp;
-   only floating UI cards use clean glass translucency for comfortable contrast.
+   Background media stays unblurred for native HD rendering; structural surfaces
+   apply translucent backdrop blur for crisp legibility.
    ============================================================================ */
-.lr-has-wallpaper .bg-panel\/80,
-.lr-has-wallpaper .bg-panel\/85,
-.lr-has-wallpaper .bg-panel\/90,
-.lr-has-wallpaper .bg-panel\/95 {
-  background-color: rgba(25, 28, 33, 0.78) !important;
-  backdrop-filter: blur(16px) saturate(1.15);
-  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+.lr-has-wallpaper .lr-surface {
+  background-color: rgba(16, 18, 22, 0.78) !important;
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+}
+.lr-has-wallpaper .lr-surface-padded {
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
 }
 
-html.theme-light .lr-has-wallpaper .bg-panel\/80,
-html.theme-light .lr-has-wallpaper .bg-panel\/85,
-html.theme-light .lr-has-wallpaper .bg-panel\/90,
-html.theme-light .lr-has-wallpaper .bg-panel\/95 {
-  background-color: rgba(252, 251, 248, 0.82) !important;
-  backdrop-filter: blur(16px) saturate(1.1);
-  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+html.theme-light .lr-has-wallpaper .lr-surface {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
 }
 
 .lr-has-wallpaper .bg-obsidian {
   background-color: transparent !important;
 }
 
-.lr-has-wallpaper aside.bg-panel {
-  background-color: rgba(20, 22, 26, 0.78) !important;
-  backdrop-filter: blur(18px) saturate(1.15);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+.lr-has-wallpaper aside.lr-rail {
+  background-color: rgba(13, 15, 18, 0.82) !important;
+  backdrop-filter: blur(20px) saturate(1.1);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
 }
 
-html.theme-light .lr-has-wallpaper aside.bg-panel {
-  background-color: rgba(252, 251, 248, 0.84) !important;
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+html.theme-light .lr-has-wallpaper aside.lr-rail {
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(20px) saturate(1.1);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
 }
 
 @media (prefers-reduced-motion: reduce) {

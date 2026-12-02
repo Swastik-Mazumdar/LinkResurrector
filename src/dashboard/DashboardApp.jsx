@@ -24,19 +24,19 @@ import { countByStatus } from '../lib/format.js';
 const VIEW_META = {
   overview: {
     title: 'Overview',
-    subtitle: 'The health of your vault at a single glance.',
+    subtitle: 'Health and recovery state of your saved links.',
   },
   links: {
-    title: 'All Links',
-    subtitle: 'Everything you have saved, searchable and sortable.',
+    title: 'Saved Links',
+    subtitle: 'All monitored URLs organized cleanly by category.',
   },
   dead: {
-    title: 'Permanently Dead',
-    subtitle: 'No current successor could be verified for these URLs.',
+    title: 'Dead · 404s',
+    subtitle: 'Unreachable links locked until a live migration verifies.',
   },
   resurrected: {
     title: 'Resurrected',
-    subtitle: 'A current successor passed independent verification.',
+    subtitle: 'Verified successor destinations found across migrations.',
   },
   about: {
     title: 'About',
@@ -44,13 +44,15 @@ const VIEW_META = {
   },
   settings: {
     title: 'Settings',
-    subtitle: '',
+    subtitle: 'Appearance, trusted exit whitelist, and local engine status.',
   },
   resurrector: {
-    title: 'Link Resurrector',
-    subtitle: 'Trace and verify the latest live destination for any broken or moved URL.',
+    title: 'Resurrector',
+    subtitle: 'Trace and verify the live destination for any broken or moved URL.',
   },
 };
+
+const EASE = [0.22, 1, 0.36, 1];
 
 function getInitialView() {
   try {
@@ -102,9 +104,6 @@ export default function DashboardApp() {
     };
   }, [refreshAppearance]);
 
-  // The background sweep and the popup write recovery results to storage.
-  // Without this listener an open dashboard kept showing pre-check statuses
-  // until a manual reload.
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return undefined;
     const onChanged = (changes, area) => {
@@ -126,11 +125,16 @@ export default function DashboardApp() {
     setTimeout(() => setToast(null), 2400);
   }, []);
 
-  /**
-   * Autonomous sweep: every broken/unresolved link passes through
-   * `checking` and lands on Resurrected (archive found) or Dead
-   * Permanently (no archive). Updates stream in live via onUpdate.
-   */
+  const handleOpenExternal = useCallback((rawUrl) => {
+    const normalized = normalizeWhitelistUrl(rawUrl);
+    if (!normalized) return;
+    if (isWhitelistedDestination(normalized, leaveWhitelist)) {
+      window.open(normalized, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setPendingExternalUrl(normalized);
+  }, [leaveWhitelist]);
+
   const handleCheckAll = useCallback(async () => {
     if (sweepLock.current) return;
     sweepLock.current = true;
@@ -181,7 +185,7 @@ export default function DashboardApp() {
 
   return (
     <div className={`relative flex h-screen overflow-hidden bg-obsidian text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
-      {/* Wallpaper background layer (Image or Live Video) */}
+      {/* Wallpaper background layer rendered natively without blur */}
       {hasWallpaper && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           {wallpaper.kind === 'video' && wallpaper.mediaUrl && wallpaper.isObjectUrl !== false ? (
@@ -204,8 +208,8 @@ export default function DashboardApp() {
           <div
             className={`absolute inset-0 ${
               theme === 'light'
-                ? 'bg-gradient-to-b from-white/35 via-white/25 to-white/45'
-                : 'bg-gradient-to-b from-black/30 via-black/20 to-black/45'
+                ? 'bg-gradient-to-b from-white/45 via-white/35 to-white/55'
+                : 'bg-gradient-to-b from-black/40 via-black/30 to-black/50'
             }`}
           />
         </div>
@@ -216,68 +220,64 @@ export default function DashboardApp() {
       </div>
 
       <main className="relative z-10 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-8 py-8">
-          {/* View header */}
-          <motion.header
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-6 flex items-start justify-between"
-          >
+        <div className="mx-auto max-w-5xl px-8 py-7">
+          {/* Flush editorial header */}
+          <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-white">
+              <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-white">
                 {meta.title}
               </h1>
-              {meta.subtitle && <p className="mt-0.5 text-sm text-zinc-400">{meta.subtitle}</p>}
+              {meta.subtitle && (
+                <p className="mt-0.5 text-[13px] text-zinc-500">{meta.subtitle}</p>
+              )}
             </div>
+
             {!isAbout && !isResurrector && !isSettings && (
-              <div className="flex items-center gap-2">
-                {/* Auto-sync cadence indicator */}
+              <div className="flex items-center gap-4">
                 <span
-                  title="The autonomous checker sweeps your vault in the background on this cadence"
-                  className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium text-zinc-400 md:flex"
+                  title="Background vault check cadence"
+                  className="hidden items-center gap-1.5 font-mono text-[11px] text-zinc-500 md:flex"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       sweeping
-                        ? 'animate-pulse-dot bg-crimson'
-                        : 'animate-pulse-dot bg-emerald-400'
+                        ? 'animate-pulse-dot bg-accent'
+                        : 'bg-emerald-400'
                     }`}
                   />
-                  {AUTO_SYNC_LABEL}
+                  <span>{AUTO_SYNC_LABEL}</span>
+                  <span className="text-zinc-600">·</span>
+                  <span>v1.2.0</span>
                 </span>
 
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium tabular-nums text-zinc-400">
-                  v1.2.0
-                </span>
                 <button
                   type="button"
                   onClick={handleCheckAll}
                   disabled={sweeping}
-                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed ${
+                  className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed ${
                     sweeping
-                      ? 'border border-crimson/50 bg-crimson/10 text-crimson'
-                      : 'border border-crimson/40 bg-crimson/10 text-crimson hover:bg-crimson/20'
+                      ? 'border-accent/50 bg-accent/10 text-sky-300'
+                      : 'border-white/15 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
                   }`}
                 >
                   <Icon
                     name={sweeping ? 'refresh' : 'bolt'}
                     className={`h-3.5 w-3.5 ${sweeping ? 'animate-spin' : ''}`}
                   />
-                  {sweeping ? 'Auto-Checking…' : 'Check All Now'}
+                  {sweeping ? 'Checking…' : 'Check All Now'}
                 </button>
               </div>
             )}
-          </motion.header>
+          </header>
 
-          {/* Smooth architectural view transitions */}
+          {/* Smooth content transition */}
           <AnimatePresence mode="wait">
             <motion.div
               key={view}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: EASE }}
             >
               {isAbout ? (
                 <AboutView />
@@ -291,15 +291,7 @@ export default function DashboardApp() {
               ) : isResurrector ? (
                 <ResurrectorView
                   onSaved={setLinks}
-                  onOpenExternal={(rawUrl) => {
-                    const normalized = normalizeWhitelistUrl(rawUrl);
-                    if (!normalized) return;
-                    if (isWhitelistedDestination(normalized, leaveWhitelist)) {
-                      window.open(normalized, '_blank', 'noopener,noreferrer');
-                      return;
-                    }
-                    setPendingExternalUrl(normalized);
-                  }}
+                  onOpenExternal={handleOpenExternal}
                 />
               ) : (
                 <LinksView
@@ -308,15 +300,13 @@ export default function DashboardApp() {
                   showStats={view === 'overview'}
                   onDelete={handleDelete}
                   onUpdateCategory={handleCategoryUpdate}
-                  onOpenExternal={(rawUrl) => {
-                    const normalized = normalizeWhitelistUrl(rawUrl);
-                    if (!normalized) return;
-                    if (isWhitelistedDestination(normalized, leaveWhitelist)) {
-                      window.open(normalized, '_blank', 'noopener,noreferrer');
-                      return;
-                    }
-                    setPendingExternalUrl(normalized);
-                  }}
+                  onOpenExternal={handleOpenExternal}
+                  emptyTitle={view === 'dead' ? 'No permanently dead links' : 'No saved links yet'}
+                  emptyBody={
+                    view === 'dead'
+                      ? 'Dead or unverified 404 entries appear here when detected.'
+                      : 'Save bookmarks from the extension popup or investigate any URL in Resurrector.'
+                  }
                 />
               )}
             </motion.div>

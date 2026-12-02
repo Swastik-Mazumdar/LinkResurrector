@@ -16,12 +16,12 @@ const EASE = [0.22, 1, 0.36, 1];
 
 export default function Sidebar({ view, onNavigate, deadCount }) {
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-white/10 bg-panel px-4 py-6">
-      <div className="px-2 pb-6">
-        <Logo size="md" showWordmark />
+    <aside className="lr-rail flex w-[216px] shrink-0 flex-col border-r border-white/[0.08] bg-panel px-3 py-4">
+      <div className="px-2 pb-5">
+        <Logo size="sm" showWordmark />
       </div>
 
-      <nav aria-label="Dashboard sections" className="flex-1 space-y-1">
+      <nav aria-label="Dashboard sections" className="flex-1 space-y-0.5">
         {NAV_ITEMS.map((item) => {
           const active = view === item.id;
           return (
@@ -29,27 +29,29 @@ export default function Sidebar({ view, onNavigate, deadCount }) {
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`relative flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 ${
-                active ? 'text-white' : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+              className={`relative flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                active
+                  ? 'bg-white/[0.06] text-white'
+                  : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
               }`}
             >
               {active && (
                 <motion.span
-                  layoutId="lr-nav-pill"
-                  transition={{ duration: 0.24, ease: EASE }}
-                  className="absolute inset-0 rounded-lg border border-crimson/25 bg-crimson/[0.11]"
+                  layoutId="lr-nav-rail"
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent"
                 />
               )}
 
-              <span className="relative z-10 flex items-center gap-2.5">
+              <span className="flex items-center gap-2.5">
                 <Icon
                   name={item.icon}
-                  className={`h-4 w-4 transition-colors ${active ? 'text-crimson' : ''}`}
+                  className={`h-3.5 w-3.5 transition-colors ${active ? 'text-white' : 'text-zinc-500'}`}
                 />
                 {item.label}
               </span>
               {item.badge && deadCount > 0 && (
-                <span className="relative z-10 rounded-full bg-crimson/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-crimson">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-500">
                   {deadCount}
                 </span>
               )}
@@ -58,14 +60,14 @@ export default function Sidebar({ view, onNavigate, deadCount }) {
         })}
       </nav>
 
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-xs text-zinc-400">
-        <div className="flex items-center gap-2 font-medium text-zinc-200">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse-dot" />
-          Autonomous Mode
+      <div className="border-t border-white/[0.08] px-2 pt-3 text-[11px] text-zinc-500">
+        <div className="flex items-center gap-2 text-zinc-300">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse-dot" />
+          <span className="font-medium">Autonomous</span>
         </div>
-        <p className="mt-1 leading-relaxed text-[11px] text-zinc-500">
-          {AUTO_SYNC_LABEL}. Quiet background verification keeps vault health current.
-        </p>
+        <div className="mt-0.5 text-[11px] text-zinc-500">
+          {AUTO_SYNC_LABEL}
+        </div>
       </div>
     </aside>
   );
