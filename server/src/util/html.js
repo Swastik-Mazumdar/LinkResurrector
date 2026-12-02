@@ -160,11 +160,11 @@ export function extractIdentity(html, baseUrl) {
 }
 
 function extractJsRedirect(html, baseUrl) {
-  const pattern = /(?:window\.)?location(?:\.href|\.replace)?\s*(?:=\s*|\(\s*)['"`](https?:\/\/[^'"`\s>]+)['"`]/i;
+  const pattern = /(?:window\.|document\.|top\.|self\.)?location(?:\.(?:href|replace|assign))?\s*(?:=\s*|\(\s*)['"`](https?:(?:\\\/|\/){2}[^'"`\s>]+)['"`]/i;
   const match = html.match(pattern);
   if (!match) return '';
   try {
-    return new URL(match[1], baseUrl).href;
+    return new URL(match[1].replace(/\\\//g, '/'), baseUrl).href;
   } catch {
     return '';
   }
@@ -172,7 +172,7 @@ function extractJsRedirect(html, baseUrl) {
 
 function extractLinkHref(html, rel, baseUrl) {
   const pattern = new RegExp(
-    `<link\\s+[^>]*?rel\\s*=\\s*["']?${rel}["']?[^>]*?>`,
+    `<link\\b[^>]*?rel\\s*=\\s*["']?${rel}["']?[^>]*?>`,
     'i'
   );
   const tag = html.match(pattern)?.[0] ?? '';
@@ -186,7 +186,7 @@ function extractLinkHref(html, rel, baseUrl) {
 }
 
 function extractMetaRefresh(html, baseUrl) {
-  const tag = html.match(/<meta\s+http-equiv\s*=\s*["']?refresh["']?[^>]*>/i)?.[0];
+  const tag = html.match(/<meta\b[^>]*?http-equiv\s*=\s*["']?refresh["']?[^>]*>/i)?.[0];
   if (!tag) return '';
   const content = tag.match(/content\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
   const value = content ? (content[2] ?? content[3] ?? content[4] ?? '') : '';

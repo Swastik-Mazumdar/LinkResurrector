@@ -153,3 +153,11 @@ test('vocabulary/namespace hosts and fragment identifiers are never candidates',
   assert.equal(isInfraHost('ogp.me'), true);
   assert.equal(isInfraHost('w3.org'), true);
 });
+
+test('extractIdentity handles attribute-reordered meta refresh and document.location.assign JS redirects', () => {
+  const metaHtml = `<html><head><meta content="0;url=https://x.com/" http-equiv="refresh"></head><body></body></html>`;
+  assert.equal(extractIdentity(metaHtml, 'https://twitter.com/').metaRefresh, 'https://x.com/');
+
+  const jsHtml = `<html><head><script>document.location.assign('https:\\/\\/x.com\\/');</script></head><body></body></html>`;
+  assert.equal(extractIdentity(jsHtml, 'https://twitter.com/').jsRedirect, 'https://x.com/');
+});
