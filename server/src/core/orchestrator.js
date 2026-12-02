@@ -240,8 +240,11 @@ export function createOrchestrator(deps) {
 
       // 1. Live cross-domain redirect = strongest direct evidence (Case A).
       if (health.crossDomainRedirect) {
+        const hasPermanentRedirect = Array.isArray(health.redirectChain) &&
+          health.redirectChain.some((hop) => hop?.status === 301 || hop?.status === 308);
         evidenceForCurrent.push({
           type: 'verified_redirect',
+          permanent: hasPermanentRedirect,
           detail: `live redirect chain reached ${hostOf(health.crossDomainRedirect)}`,
         });
         addCandidate(candidates, {
@@ -523,7 +526,7 @@ export function createOrchestrator(deps) {
         const unreachable = !verification.accessible;
 
         candidatesLedger.push({
-          url: candidate.url,
+          url: verification.url ?? candidate.url,
           generation,
           source: candidate.source,
           status: scoring.accepted
@@ -577,14 +580,15 @@ export function createOrchestrator(deps) {
 
       if (!chosen) break;
 
+      const chosenUrl = chosen.verification?.url ?? chosen.candidate.url;
       bestPartial = {
-        url: chosen.candidate.url,
+        url: chosenUrl,
         score: chosen.scoring.score,
         verification: chosen.verification,
         evidence: chosen.scoring.breakdown,
       };
-      visitedDomains.add(registrableDomain(hostOf(chosen.candidate.url)));
-      visitedUrls.add(chosen.candidate.url);
+      visitedDomains.add(registrableDomain(hostOf(chosenUrl)));
+      visitedUrls.add(chosenUrl);
 
       const chainStatus = chosenIsHistorical
         ? 'historical_candidate'
@@ -592,15 +596,15 @@ export function createOrchestrator(deps) {
             ? 'verified_successor'
             : 'historical_candidate');
       migrationChain.push({
-        url: chosen.candidate.url,
+        url: chosenUrl,
         generation: generation + 1,
         status: chainStatus,
         confidenceScore: chosen.scoring.score,
         evidence: chosen.scoring.breakdown.map((item) => `${item.type}: ${item.detail}`),
       });
 
-      emit('investigating_generation', `${generation + 1}: ${chosen.candidate.url}`);
-      currentUrl = chosen.candidate.url;
+      emit('investigating_generation', `${generation + 1}: ${chosenUrl}`);
+      currentUrl = chosenUrl;
       currentRegistrable = registrableDomain(hostOf(currentUrl));
       generation += 1;
     }

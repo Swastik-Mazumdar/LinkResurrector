@@ -155,10 +155,20 @@ export function createConfidenceEngine({ config, logger }) {
     const isArchivedRedirect = Boolean(
       verifiedRedirectItem?.detail && /^Wayback snapshot/i.test(verifiedRedirectItem.detail)
     );
+    const isCleanRoot = (() => {
+      try {
+        const u = new URL(verification.url || '');
+        return (u.pathname === '/' || u.pathname === '') && !u.search;
+      } catch {
+        return false;
+      }
+    })();
+    const isPermanentRootRedirect = Boolean(verifiedRedirectItem?.permanent) && isCleanRoot;
     const redirectOnly =
       structural.length === 1 &&
       structural[0] === 'verified_redirect' &&
       !isArchivedRedirect &&
+      !isPermanentRootRedirect &&
       !byType.has('search_result') &&
       !byType.has('web_mention') &&
       !byType.has('external_reference');

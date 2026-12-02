@@ -15,7 +15,7 @@ import { hostOf, registrableDomain } from '../util/url.js';
 import { isInfraHost } from '../util/html.js';
 import { contentSimilarity, titleSimilarity } from '../util/text.js';
 
-const TRACKING_PARAM_PATTERN = /^(?:utm_[a-z0-9_]+|click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|fbclid|gclid|msclkid|mc_cid|mc_eid|ref)$/i;
+const TRACKING_PARAM_PATTERN = /^(?:utm_[a-z0-9_]+|click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|fbclid|gclid|msclkid|mc_cid|mc_eid|ref|mx)$/i;
 
 export function stripTrackingParams(rawUrl) {
   try {

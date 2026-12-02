@@ -868,3 +868,42 @@ test('ranks multi-provider mention hops ahead of blog noise and recurses through
     ['https://zoro-rank.example/', 'https://aniwatch-rank.example/', 'https://hianime-rank.example/']
   );
 });
+
+test('clean permanent 301 root redirect with complete brand change (e.g. Twitter -> X) verifies as successor', async () => {
+  const engine = buildEngine({
+    health: {
+      'https://www.oldbrand.example/': {
+        reachable: true,
+        httpStatus: 200,
+        reason: 'REDIRECTED_OFFSITE',
+        restricted: false,
+        suspect: null,
+        redirectChain: [
+          { url: 'https://www.oldbrand.example/', status: 301, location: 'https://newbrand.example/?mx=2' },
+          { url: 'https://newbrand.example/?mx=2', status: 200, location: null },
+        ],
+        finalUrl: 'https://newbrand.example/?mx=2',
+        crossDomainRedirect: 'https://newbrand.example/?mx=2',
+        contentType: 'text/html',
+        identity: extractIdentity('<html><meta property="og:title" content="NewBrand"></html>', 'https://newbrand.example/'),
+      },
+      'https://newbrand.example/': live(
+        '<html><meta property="og:title" content="NewBrand"></html>'
+      ),
+    },
+    waybackData: {
+      'https://www.oldbrand.example/': {
+        snapshots: [{
+          timestamp: '20220101',
+          html: siteIdentity('Completely Different Old Name', 'Old brand tagline.'),
+        }],
+      },
+    },
+  });
+
+  const result = await engine.investigate('https://www.oldbrand.example/');
+  assert.equal(result.status, 'completed');
+  assert.equal(result.finalResult?.url, 'https://newbrand.example/');
+  assert.equal(result.finalResult?.verified, true);
+  assert.ok(result.finalResult?.confidenceScore >= 80);
+});

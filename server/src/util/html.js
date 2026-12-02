@@ -88,10 +88,11 @@ function metaContent(html, attributePattern) {
 export function extractIdentity(html, baseUrl) {
   const safeHtml = String(html ?? '').slice(0, 512 * 1024); // defensive cap
 
-  const title = sanitizeText(
+  const rawTitle = sanitizeText(
     safeHtml.match(/<title[^>]*>([\s\S]{0,500}?)<\/title>/i)?.[1] ?? '',
     200
   );
+  const title = rawTitle || metaContent(safeHtml, 'property\\s*=\\s*["\']?og:title');
   const description = metaContent(safeHtml, 'name\\s*=\\s*["\']?description');
   const canonical = extractLinkHref(safeHtml, 'canonical', baseUrl);
   const ogUrl = metaContent(safeHtml, 'property\\s*=\\s*["\']?og:url');
