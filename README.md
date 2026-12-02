@@ -138,13 +138,13 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 ## 7. Testing & Verification Report
 
 ```text
-Total Automated Tests: 139 tests (2 suites)
-Passing:               139 / 139 (100% pass rate)
+Total Automated Tests: 140 tests (2 suites)
+Passing:               140 / 140 (100% pass rate)
 Failing:               0
 ```
 
 - **Frontend, Packaging & Extension Security (`npm test` — 13/13 Passed):** Built-in engine, MV3 `webRequest` hop-by-hop `30x` resolution & pre-fetch SSRF redirect blocking, partial redirect preservation, `WALLPAPER-XSS-03` media magic-byte pentest, `Cr24` v3 CRX3 verification, `safeHref` XSS defense, auto-categorization, crash self-healing.
-- **Engine, Orchestration & Daemon Security (`npm run test:engine` — 126/126 Passed):** `DAEMON-HOST-GUARD`, `UNIVERSAL REDIRECT GUARD` (opaque ad paths, blank titles, `redirect_shell`), `soft_404`, off-domain `canonical`, `stripUrlForPublicApi`, `stripTrackingParams`, `crt.sh` filtering, multi-generation recursion, key-free rebrand chaining, Wayback CDX, `safeFetch` SSRF & DNS rebinding.
+- **Engine, Orchestration & Daemon Security (`npm run test:engine` — 127/127 Passed):** `DAEMON-HOST-GUARD`, `UNIVERSAL REDIRECT GUARD` (opaque ad paths, blank titles, `redirect_shell`), `soft_404`, off-domain `canonical`, `stripUrlForPublicApi`, `stripTrackingParams`, `crt.sh` filtering, multi-generation recursion, key-free rebrand chaining, Wayback CDX, `safeFetch` SSRF & DNS rebinding.
 
 ---
 

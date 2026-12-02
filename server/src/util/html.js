@@ -28,12 +28,10 @@ const MIGRATION_PATTERNS = [
   /(?:watch|stream|read|visit) (?:on|at) (?:our new )?/i,
 ];
 
-const INFRA_HOSTS = new Set([
-  // Ad/analytics/social infra — extracted links to these are never candidates.
+const AD_AND_SEIZURE_HOSTS = new Set([
+  // Ad/analytics infra
   'doubleclick.net', 'googlesyndication.com', 'google-analytics.com',
-  'googletagmanager.com', 'facebook.com', 'twitter.com', 'x.com',
-  'instagram.com', 'youtube.com', 'linkedin.com', 'tiktok.com',
-  'pinterest.com', 'reddit.com', 'whatsapp.com', 't.me',
+  'googletagmanager.com',
   // Vocabulary/namespace hosts (RDFa prefixes, JSON-LD contexts, og: meta, CMS/font schemas).
   // Pages embed `https://ogp.me/ns#` and `https://schema.org/...` markers in
   // nearly every document; they are protocol identifiers, never successors.
@@ -46,6 +44,14 @@ const INFRA_HOSTS = new Set([
   // Domain seizure and anti-piracy landing portals (not successors)
   'alliance4creativity.com', 'ace-alliance.org', 'mpa-i.org', 'brein.nl',
   'fbi.gov', 'ice.gov', 'justice.gov', 'europol.europa.eu', 'cityoflondon.police.uk',
+]);
+
+const INFRA_HOSTS = new Set([
+  ...AD_AND_SEIZURE_HOSTS,
+  // Social platform share/profile links extracted from body HTML are never random site successors.
+  'facebook.com', 'twitter.com', 'x.com',
+  'instagram.com', 'youtube.com', 'linkedin.com', 'tiktok.com',
+  'pinterest.com', 'reddit.com', 'whatsapp.com', 't.me',
 ]);
 
 const ENTITY_MAP = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&nbsp;': ' ' };
@@ -208,7 +214,24 @@ function safeHost(urlLike) {
   }
 }
 
-/** Hosts that must never become successor candidates (ad/analytics infra). */
+/** Hosts that must never become successor candidates (ad/analytics/social footer infra). */
 export function isInfraHost(host) {
-  return INFRA_HOSTS.has(host) || [...INFRA_HOSTS].some((blocked) => host.endsWith(`.${blocked}`));
+  const value = String(host ?? '').toLowerCase();
+  if (!value) return false;
+  if (INFRA_HOSTS.has(value)) return true;
+  for (const blocked of INFRA_HOSTS) {
+    if (value.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
+
+/** Ad-network, schema, and domain-seizure hosts — unsafe even as explicit redirect targets. */
+export function isAdOrSeizureHost(host) {
+  const value = String(host ?? '').toLowerCase();
+  if (!value) return false;
+  if (AD_AND_SEIZURE_HOSTS.has(value)) return true;
+  for (const blocked of AD_AND_SEIZURE_HOSTS) {
+    if (value.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
 }

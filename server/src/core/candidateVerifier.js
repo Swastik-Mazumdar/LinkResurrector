@@ -12,7 +12,7 @@
  */
 
 import { hostOf, registrableDomain } from '../util/url.js';
-import { isInfraHost } from '../util/html.js';
+import { isAdOrSeizureHost } from '../util/html.js';
 import { contentSimilarity, titleSimilarity } from '../util/text.js';
 
 const TRACKING_PARAM_PATTERN = /^(?:utm_[a-z0-9_]+|click_?id|zoneid|subid|bannerid|campaign_?id|ad_?id|fbclid|gclid|msclkid|mc_cid|mc_eid|ref|mx)$/i;
@@ -35,7 +35,7 @@ function isSuspiciousRedirectTarget(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase();
-    if (isInfraHost(host)) return true;
+    if (isAdOrSeizureHost(host)) return true;
     const pathname = parsed.pathname || '';
     // Classic ad-network / TDS / auction-lander paths: /4/<32-hex>, /<digit>/<hex24+>, or bare /<hex24+>
     if (/(?:^|\/)\d{1,4}\/[a-f0-9]{16,}(?:\/|$)/i.test(pathname) || /\/[a-f0-9]{24,}(?:\/|$)/i.test(pathname)) {

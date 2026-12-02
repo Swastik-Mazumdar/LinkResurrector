@@ -336,27 +336,29 @@ export default function PopupApp() {
               const isResurrected = Boolean(
                 link.status === 'resurrected' || (link.successorVerified && link.successorUrl)
               );
-              const isDead = link.status === 'dead';
+              const isDead = link.status === 'dead' && !isResurrected;
               const targetUrl = isResurrected && link.successorUrl ? link.successorUrl : link.url;
-              return (
-                <motion.a
-                  key={link.id}
-                  href={safeHref(targetUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.98 }}
-                  title={
-                    isResurrected
+              const RowTag = isDead ? motion.div : motion.a;
+              const rowProps = isDead
+                ? { title: `Permanently Dead: ${link.url}` }
+                : {
+                    href: safeHref(targetUrl),
+                    target: '_blank',
+                    rel: 'noreferrer',
+                    whileHover: { scale: 1.01 },
+                    whileTap: { scale: 0.98 },
+                    title: isResurrected
                       ? `Open verified successor: ${link.successorUrl}`
-                      : isDead
-                        ? `Permanently Dead original: ${link.url}`
-                        : `Open website: ${link.url}`
-                  }
+                      : `Open website: ${link.url}`,
+                  };
+              return (
+                <RowTag
+                  key={link.id}
+                  {...rowProps}
                   className={`group flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors ${isResurrected
                     ? 'border-crimson/25 bg-crimson/[0.04] hover:border-crimson/45 hover:bg-crimson/[0.08]'
                     : isDead
-                      ? 'border-white/5 bg-white/[0.01] hover:border-rose-500/30 hover:bg-rose-500/[0.04]'
+                      ? 'cursor-not-allowed border-white/5 bg-white/[0.01] opacity-75'
                       : 'border-white/5 bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.05]'
                     }`}
                 >
@@ -411,11 +413,13 @@ export default function PopupApp() {
                       )}
                     </div>
                   </div>
-                  <Icon
-                    name="external"
-                    className="h-3 w-3 shrink-0 text-zinc-500 opacity-50 group-hover:opacity-100"
-                  />
-                </motion.a>
+                  {!isDead && (
+                    <Icon
+                      name="external"
+                      className="h-3 w-3 shrink-0 text-zinc-500 opacity-50 group-hover:opacity-100"
+                    />
+                  )}
+                </RowTag>
               );
             })
           )}

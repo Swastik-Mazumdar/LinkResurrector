@@ -171,7 +171,11 @@ export default function ResurrectorView({ onSaved }) {
               <Icon name={verified ? 'check' : finalResult?.isLastKnownUrl ? 'archive' : 'activity'} className={`h-4 w-4 ${verified ? 'text-emerald-400' : finalResult?.isLastKnownUrl ? 'text-rose-400' : 'text-amber-400'}`} />
               {verified ? 'Latest verified successor' : finalResult?.isLastKnownUrl ? 'Last known URL before shutdown' : originalLive ? 'Original URL is live' : result.status === 'partial' ? 'Partial recovery' : 'No verified successor'}
             </div>
-            <a href={safeHref(result.originalUrl)} target="_blank" rel="noreferrer" className="mt-3 block break-all text-xs text-zinc-500 hover:text-zinc-300">Original: {result.originalUrl}</a>
+            {originalLive ? (
+              <a href={safeHref(result.originalUrl)} target="_blank" rel="noreferrer" className="mt-3 block break-all text-xs text-zinc-500 hover:text-zinc-300">Original: {result.originalUrl}</a>
+            ) : (
+              <span className="mt-3 block cursor-not-allowed select-text break-all text-xs text-zinc-500">Original: {result.originalUrl}</span>
+            )}
             {verified ? (
               <div className="mt-3">
                 <a href={safeHref(finalResult.url)} target="_blank" rel="noreferrer" className="break-all text-base font-medium text-crimson hover:text-white">{finalResult.url}</a>
@@ -181,7 +185,7 @@ export default function ResurrectorView({ onSaved }) {
               </div>
             ) : finalResult?.isLastKnownUrl ? (
               <div className="mt-3">
-                <a href={safeHref(finalResult.url)} target="_blank" rel="noreferrer" className="break-all text-base font-medium text-rose-300 hover:text-white">{finalResult.url}</a>
+                <span className="block cursor-not-allowed select-text break-all text-base font-medium text-rose-300/90">{finalResult.url}</span>
                 <div className="mt-2 text-xs text-rose-300/80">
                   Site permanently shut down · {finalResult.message ?? `Last known address tracked before permanent shutdown.`}
                 </div>
@@ -198,15 +202,22 @@ export default function ResurrectorView({ onSaved }) {
             <h2 className="text-sm font-semibold text-white">Migration chain</h2>
             {result.migrationChain?.length ? (
               <ol className="mt-3 space-y-2">
-                {result.migrationChain.map((node, index) => (
-                  <li key={`${node.generation}-${node.url}`} className="flex gap-3 text-xs">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/10 bg-obsidian text-[10px] text-zinc-400">{index}</span>
-                    <div className="min-w-0 flex-1">
-                      <a href={safeHref(node.url)} target="_blank" rel="noreferrer" className="break-all text-zinc-200 hover:text-crimson">{node.url}</a>
-                      <div className="mt-0.5 text-zinc-500">Generation {node.generation} · {node.status}{node.httpStatus ? ` · HTTP ${node.httpStatus}` : ''}</div>
-                    </div>
-                  </li>
-                ))}
+                {result.migrationChain.map((node, index) => {
+                  const nodeClickable = node.status === 'alive' || node.status === 'verified_successor';
+                  return (
+                    <li key={`${node.generation}-${node.url}`} className="flex gap-3 text-xs">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/10 bg-obsidian text-[10px] text-zinc-400">{index}</span>
+                      <div className="min-w-0 flex-1">
+                        {nodeClickable ? (
+                          <a href={safeHref(node.url)} target="_blank" rel="noreferrer" className="break-all text-zinc-200 hover:text-crimson">{node.url}</a>
+                        ) : (
+                          <span className="block cursor-not-allowed select-text break-all text-zinc-400">{node.url}</span>
+                        )}
+                        <div className="mt-0.5 text-zinc-500">Generation {node.generation} · {node.status}{node.httpStatus ? ` · HTTP ${node.httpStatus}` : ''}</div>
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             ) : <p className="mt-2 text-xs text-zinc-500">No migration relationship was established.</p>}
           </section>
@@ -223,12 +234,19 @@ export default function ResurrectorView({ onSaved }) {
             <section className="rounded-xl border border-white/10 bg-panel/70 p-5">
               <h2 className="text-sm font-semibold text-white">Candidate verification</h2>
               <ul className="mt-3 space-y-2">
-                {result.candidates.map((candidate, index) => (
-                  <li key={`${candidate.url}-${index}`} className="rounded-lg border border-white/5 bg-obsidian/70 p-3">
-                    <a href={safeHref(candidate.url)} target="_blank" rel="noreferrer" className="break-all text-xs text-zinc-200 hover:text-crimson">{candidate.url}</a>
-                    <div className="mt-1 text-[11px] text-zinc-500">{candidate.status}{candidate.score != null ? ` · heuristic score ${candidate.score}/100` : ''}{candidate.reason ? ` · ${candidate.reason}` : ''}</div>
-                  </li>
-                ))}
+                {result.candidates.map((candidate, index) => {
+                  const candidateClickable = candidate.status === 'verified' || candidate.status === 'plausible';
+                  return (
+                    <li key={`${candidate.url}-${index}`} className="rounded-lg border border-white/5 bg-obsidian/70 p-3">
+                      {candidateClickable ? (
+                        <a href={safeHref(candidate.url)} target="_blank" rel="noreferrer" className="break-all text-xs text-zinc-200 hover:text-crimson">{candidate.url}</a>
+                      ) : (
+                        <span className="block cursor-not-allowed select-text break-all text-xs text-zinc-400">{candidate.url}</span>
+                      )}
+                      <div className="mt-1 text-[11px] text-zinc-500">{candidate.status}{candidate.score != null ? ` · heuristic score ${candidate.score}/100` : ''}{candidate.reason ? ` · ${candidate.reason}` : ''}</div>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}

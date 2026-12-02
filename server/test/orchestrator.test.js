@@ -907,3 +907,60 @@ test('clean permanent 301 root redirect with complete brand change (e.g. Twitter
   assert.equal(result.finalResult?.verified, true);
   assert.ok(result.finalResult?.confidenceScore >= 80);
 });
+
+test('allows permanent redirect directly to x.com (twitter -> x.com) without flagging x.com as ad/tracker infra', async () => {
+  const { createCandidateVerifier } = await import('../src/core/candidateVerifier.js');
+  const { createHealthChecker } = await import('../src/core/healthChecker.js');
+  const { createConfidenceEngine } = await import('../src/core/confidence.js');
+  const { createOrchestrator } = await import('../src/core/orchestrator.js');
+  const { createEvidenceExtractor } = await import('../src/core/evidenceExtractor.js');
+  const logger = { debug() {}, info() {}, warn() {}, error() {} };
+  const cfg = { maxDepth: 4, timeBudgetMs: 10_000, maxCandidatesPerGeneration: 6, maxAlternativeBranches: 3, maxSnapshotsAnalyzed: 3, fetchTimeoutMs: 5000, maxResponseBytes: 1024 * 1024, maxRedirects: 5, minConfidenceToRecurse: 60, minConfidenceVerified: 80 };
+
+  const fetcher = async (u) => {
+    if (String(u).includes('twitter.com')) {
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        body: '<html><head><title>X</title></head><body>JavaScript is not available.</body></html>',
+        finalUrl: 'https://x.com/',
+        chain: [
+          { url: 'https://www.twitter.com/', status: 301, location: 'https://x.com/' },
+          { url: 'https://x.com/', status: 200, location: null },
+        ],
+        elapsedMs: 5,
+      };
+    }
+    return {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<html><head><title>X</title></head><body>X</body></html>',
+      finalUrl: String(u),
+      chain: [{ url: String(u), status: 200, location: null }],
+      elapsedMs: 5,
+    };
+  };
+
+  const checkUrl = createHealthChecker({ fetcher, config: cfg, logger });
+  const investigate = createOrchestrator({
+    checkUrl,
+    wayback: {
+      querySnapshots: async () => ({ available: false, snapshots: [], reason: ERROR_CODES.NO_ARCHIVED_SNAPSHOTS }),
+      fetchSnapshotContent: async () => null,
+      playbackUrl: () => null,
+    },
+    search: { coverage: 'reduced', configuredProviders: [], availableProviders: [], buildQueries: () => [], async search() { return { configured: false, results: [] }; }, isPromisingResultHost: () => false },
+    mentions: null,
+    extractEvidence: createEvidenceExtractor({ logger }),
+    verifyCandidate: createCandidateVerifier({ checkUrl, logger }),
+    score: createConfidenceEngine({ config: cfg, logger }),
+    config: cfg,
+    logger,
+  });
+
+  const result = await investigate('https://www.twitter.com/');
+  assert.equal(result.status, 'completed');
+  assert.equal(result.finalResult?.url, 'https://x.com/');
+  assert.equal(result.finalResult?.verified, true);
+  assert.ok(result.finalResult?.confidenceScore >= 80);
+});

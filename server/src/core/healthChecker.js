@@ -7,7 +7,7 @@
  */
 
 import { mapNetworkError } from '../security/ssrf.js';
-import { extractIdentity, isInfraHost } from '../util/html.js';
+import { extractIdentity, isAdOrSeizureHost } from '../util/html.js';
 import { hostOf, registrableDomain } from '../util/url.js';
 
 const PARKED_PATTERNS = [
@@ -130,7 +130,7 @@ export function createHealthChecker({ fetcher, config, logger }) {
           const candidateHost = hostOf(candidateUrl);
           if (
             candidateHost &&
-            !isInfraHost(candidateHost) &&
+            !isAdOrSeizureHost(candidateHost) &&
             registrableDomain(candidateHost) !== registrableDomain(originalHost)
           ) {
             record.crossDomainRedirect = candidateUrl;
@@ -171,7 +171,7 @@ export function createHealthChecker({ fetcher, config, logger }) {
         if (redirectDest) {
           record.finalUrl = redirectDest;
           const destHost = hostOf(redirectDest);
-          if (destHost && !isInfraHost(destHost) && registrableDomain(destHost) !== registrableDomain(hostOf(target))) {
+          if (destHost && !isAdOrSeizureHost(destHost) && registrableDomain(destHost) !== registrableDomain(hostOf(target))) {
             record.crossDomainRedirect = redirectDest;
           }
         }

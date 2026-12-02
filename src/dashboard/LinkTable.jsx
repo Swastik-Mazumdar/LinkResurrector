@@ -52,6 +52,7 @@ export default function LinkTable({ links, onDelete, onUpdateCategory }) {
                 {/* Clicking the saved title follows a verified successor when one exists. */}
                 <td className="max-w-[380px] px-4 py-3.5">
                   {(() => {
+                    const isDead = link.status === 'dead';
                     const isResurrected = Boolean(link.successorVerified && link.successorUrl);
                     const destinationUrl = isResurrected ? link.successorUrl : link.url;
                     const savedAt = link.id?.startsWith('lr_seed_') ? null : link.addedAt;
@@ -62,24 +63,43 @@ export default function LinkTable({ links, onDelete, onUpdateCategory }) {
                       <div className="flex items-center gap-3">
                         <SiteIcon url={link.url} title={link.title} size="md" />
                         <div className="min-w-0">
-                          {/* Title — follows only an independently verified successor */}
-                          <a
-                            href={safeHref(destinationUrl)}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={isResurrected ? 'Open verified successor' : 'Open saved website'}
-                            className="block truncate font-medium text-white hover:text-crimson"
-                          >
-                            {link.title}
-                          </a>
-                          {/* URL — struck through on resurrected rows (dead original) */}
-                          <a
-                            href={safeHref(link.url)}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Open original saved URL"
-                            className={`block truncate text-xs hover:text-zinc-300 ${isResurrected ? 'text-zinc-600 line-through decoration-crimson/60 decoration-1' : 'text-zinc-500'}`}
-                          >{shortenUrl(link.url)}</a>
+                          {/* Title — dead links stay unclickable; verified successors remain clickable */}
+                          {isDead && !isResurrected ? (
+                            <span
+                              title="Permanently dead — link is unreachable"
+                              className="block cursor-not-allowed select-text truncate font-medium text-zinc-400 line-through decoration-zinc-600"
+                            >
+                              {link.title}
+                            </span>
+                          ) : (
+                            <a
+                              href={safeHref(destinationUrl)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={isResurrected ? 'Open verified successor' : 'Open saved website'}
+                              className="block truncate font-medium text-white hover:text-crimson"
+                            >
+                              {link.title}
+                            </a>
+                          )}
+                          {/* URL — unclickable when dead or struck through on resurrected rows */}
+                          {isDead || isResurrected ? (
+                            <span
+                              className={`block cursor-not-allowed select-text truncate text-xs ${isResurrected ? 'text-zinc-600 line-through decoration-crimson/60 decoration-1' : 'text-zinc-500'}`}
+                            >
+                              {shortenUrl(link.url)}
+                            </span>
+                          ) : (
+                            <a
+                              href={safeHref(link.url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Open original saved URL"
+                              className="block truncate text-xs text-zinc-500 hover:text-zinc-300"
+                            >
+                              {shortenUrl(link.url)}
+                            </a>
+                          )}
                           {link.status === 'resurrected' && link.successorUrl && (
                             <a
                               href={safeHref(link.successorUrl)}
@@ -167,7 +187,7 @@ export default function LinkTable({ links, onDelete, onUpdateCategory }) {
                 {/* Passive utility actions */}
                 <td className="px-4 py-3.5">
                   <div className="flex items-center justify-end gap-2 opacity-60 transition-opacity group-hover:opacity-100">
-                    {link.status !== 'checking' && (
+                    {link.status !== 'checking' && link.status !== 'dead' && (
                       <motion.a
                         href={safeHref(link.successorVerified && link.successorUrl ? link.successorUrl : link.url)}
                         target="_blank"
