@@ -28,6 +28,7 @@ export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal',
 export const DEFAULT_SETTINGS = {
   monitoring: true,
   theme: 'dark',
+  leaveWhitelist: [],
   wallpaper: {
     kind: 'none',
     mimeType: '',
@@ -198,14 +199,35 @@ export async function addLink({ url, title, category = 'Auto', status = 'checkin
   return { added: true, link };
 }
 
-/** Removes a link by id. */
+/** Removes a link by id and prunes orphaned whitelist entries. */
 export async function deleteLink(id) {
   if (typeof id !== 'string') return;
   const links = await getLinks();
-  await writeStore(
-    LINKS_KEY,
-    links.filter((link) => link.id !== id)
-  );
+  const removed = links.find((link) => link.id === id);
+  const remaining = links.filter((link) => link.id !== id);
+  await writeStore(LINKS_KEY, remaining);
+
+  if (removed) {
+    const activeRemainingUrls = new Set();
+    for (const item of remaining) {
+      if (item.status === 'dead') continue;
+      const u = normalizeWhitelistUrl(item.url);
+      const s = normalizeWhitelistUrl(item.successorUrl);
+      if (u) activeRemainingUrls.add(u);
+      if (s) activeRemainingUrls.add(s);
+    }
+    const candidateRemovals = [removed.url, removed.successorUrl]
+      .map(normalizeWhitelistUrl)
+      .filter((u) => u && !activeRemainingUrls.has(u));
+    if (candidateRemovals.length > 0) {
+      const settings = await getSettings();
+      const removeSet = new Set(candidateRemovals);
+      const nextWhitelist = settings.leaveWhitelist.filter((entry) => !removeSet.has(entry));
+      if (nextWhitelist.length !== settings.leaveWhitelist.length) {
+        await updateSettings({ leaveWhitelist: nextWhitelist });
+      }
+    }
+  }
 }
 
 /** Patch-merges a link (status transitions, health-check results, …). */
@@ -250,12 +272,62 @@ function sanitizeWallpaperMeta(raw) {
   };
 }
 
+/**
+ * Canonicalizes a URL for external navigation and trusted whitelist storage.
+ * Only credential-free http: and https: URLs without control characters are allowed.
+ * Hash fragments are stripped so fragment variations don't fracture whitelist hits.
+ */
+export function normalizeWhitelistUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeLeaveWhitelist(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const normalized = normalizeWhitelistUrl(item);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+/**
+ * Checks whether a destination URL is explicitly trusted in the user's whitelist.
+ * Fails closed on malformed URLs, non-HTTP(S) schemes, or embedded credentials.
+ */
+export function isWhitelistedDestination(rawUrl, whitelist = []) {
+  const normalized = normalizeWhitelistUrl(rawUrl);
+  if (!normalized || !Array.isArray(whitelist) || whitelist.length === 0) return false;
+  for (const entry of whitelist) {
+    if (normalizeWhitelistUrl(entry) === normalized) return true;
+  }
+  return false;
+}
+
 export async function getSettings() {
   const stored = await readStore(SETTINGS_KEY);
   const raw = stored && typeof stored === 'object' ? stored : {};
   return {
     monitoring: raw.monitoring !== false,
     theme: raw.theme === 'light' ? 'light' : 'dark',
+    leaveWhitelist: sanitizeLeaveWhitelist(raw.leaveWhitelist),
     wallpaper: sanitizeWallpaperMeta(raw.wallpaper),
   };
 }
@@ -273,6 +345,7 @@ export async function updateSettings(patch = {}) {
 
   if ('monitoring' in patch) next.monitoring = Boolean(patch.monitoring);
   if ('theme' in patch) next.theme = patch.theme === 'light' ? 'light' : 'dark';
+  if ('leaveWhitelist' in patch) next.leaveWhitelist = sanitizeLeaveWhitelist(patch.leaveWhitelist);
   if ('wallpaper' in patch) next.wallpaper = sanitizeWallpaperMeta(patch.wallpaper);
 
   await writeStore(SETTINGS_KEY, next);
@@ -361,6 +434,20 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
       } catch {}
     }
     const updated = await updateLink(link.id, basePatch);
+    if (updated?.status === 'dead') {
+      const settings = await getSettings();
+      const deadUrls = new Set(
+        [updated.url, updated.lastKnownUrl, updated.unverifiedSuccessorUrl]
+          .map(normalizeWhitelistUrl)
+          .filter(Boolean)
+      );
+      if (deadUrls.size > 0) {
+        const nextWhitelist = settings.leaveWhitelist.filter((entry) => !deadUrls.has(entry));
+        if (nextWhitelist.length !== settings.leaveWhitelist.length) {
+          await updateSettings({ leaveWhitelist: nextWhitelist });
+        }
+      }
+    }
     onUpdate?.(updated ?? { ...link, ...basePatch });
     return updated;
   } catch (error) {

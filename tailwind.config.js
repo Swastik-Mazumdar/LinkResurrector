@@ -4,21 +4,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Pure Obsidian Black surfaces
-        obsidian: '#09090B',
-        panel: '#121215',
-        // Crimson Red accent scale
-        crimson: {
-          DEFAULT: '#EF4444',
-          deep: '#DC2626',
-        },
-        // Crisp White typography
-        frost: '#F4F4F5',
+        obsidian: 'rgb(var(--lr-bg-rgb) / <alpha-value>)',
+        panel: 'rgb(var(--lr-panel-rgb) / <alpha-value>)',
+        crimson: 'rgb(var(--lr-accent-rgb) / <alpha-value>)',
+        'crimson-deep': 'rgb(var(--lr-accent-deep-rgb) / <alpha-value>)',
+        frost: 'rgb(var(--lr-text-rgb) / <alpha-value>)',
       },
       boxShadow: {
-        glow: '0 0 24px rgba(239, 68, 68, 0.35)',
-        'glow-sm': '0 0 12px rgba(239, 68, 68, 0.28)',
-        'glow-xs': '0 0 6px rgba(239, 68, 68, 0.45)',
+        card: '0 1px 2px rgba(0, 0, 0, 0.16), 0 8px 24px -12px rgba(0, 0, 0, 0.35)',
+        modal: '0 20px 48px -12px rgba(0, 0, 0, 0.55)',
+        soft: '0 2px 10px -2px rgba(0, 0, 0, 0.25)',
       },
       fontFamily: {
         sans: [
@@ -26,20 +21,19 @@ export default {
           'ui-sans-serif',
           'system-ui',
           '-apple-system',
+          'BlinkMacSystemFont',
           'Segoe UI',
-          'Roboto',
-          'Helvetica Neue',
           'sans-serif',
         ],
       },
       keyframes: {
         'pulse-dot': {
-          '0%, 100%': { opacity: '1', transform: 'scale(1)' },
-          '50%': { opacity: '0.45', transform: 'scale(0.82)' },
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.35' },
         },
       },
       animation: {
-        'pulse-dot': 'pulse-dot 1.8s ease-in-out infinite',
+        'pulse-dot': 'pulse-dot 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite',
       },
     },
   },

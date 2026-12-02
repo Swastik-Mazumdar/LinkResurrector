@@ -2,28 +2,32 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
-import { safeHref, shortenUrl, timeAgo } from '../lib/format.js';
-import { LINK_CATEGORIES } from '../services/linkService.js';
+import { shortenUrl, timeAgo } from '../lib/format.js';
+import { LINK_CATEGORIES, normalizeWhitelistUrl } from '../services/linkService.js';
+
+const EASE = [0.22, 1, 0.36, 1];
+
+const NO_COPY_HANDLERS = {
+  draggable: false,
+  onCopy: (e) => e.preventDefault(),
+  onCut: (e) => e.preventDefault(),
+  onContextMenu: (e) => e.preventDefault(),
+  onDragStart: (e) => e.preventDefault(),
+  style: { userSelect: 'none', WebkitUserSelect: 'none' },
+};
 
 /**
- * Sleek black/white/red data table.
- *
- * Rows are fully passive — resurrection happens autonomously via the
- * auto-check sweep. Row actions are utility-only:
- *   Open Original   (always, while not checking)
- *   Open Archive    (only when a snapshot was auto-attached)
- *   Delete
- *
- * Rows enter with a staggered spring cascade; deletions animate out via
- * AnimatePresence; hover/press states are tactile springs. All titles and
- * URLs are plain JSX bindings — no dangerouslySetInnerHTML anywhere.
+ * Refined link inventory table.
+ * Live and verified successor links route clicks through the leave-extension guard.
+ * Dead, last-known, and unverified successor URLs are locked against clicking,
+ * selection, and copying.
  */
-export default function LinkTable({ links, onDelete, onUpdateCategory }) {
+export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExternal }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-white/10 bg-panel/60">
+    <div className="overflow-hidden rounded-xl border border-white/10 bg-panel/90 shadow-card">
       <table className="w-full text-left text-sm">
         <thead>
-          <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] uppercase tracking-wider text-zinc-500">
+          <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] uppercase tracking-wider text-zinc-400">
             <th className="px-4 py-3 font-medium">Link</th>
             <th className="px-4 py-3 font-medium">Status</th>
             <th className="px-4 py-3 font-medium">Last Checked</th>
@@ -32,191 +36,178 @@ export default function LinkTable({ links, onDelete, onUpdateCategory }) {
         </thead>
         <tbody>
           <AnimatePresence initial={false}>
-            {links.map((link, index) => (
-              <motion.tr
-                key={link.id}
-                layout
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -24, transition: { duration: 0.18 } }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 320,
-                  damping: 26,
-                  delay: Math.min(index * 0.04, 0.4),
-                }}
-                className={`group border-b border-white/5 last:border-b-0 transition-colors ${
-                  link.status === 'checking' ? 'bg-crimson/[0.04]' : 'hover:bg-white/[0.03]'
-                }`}
-              >
-                {/* Clicking the saved title follows a verified successor when one exists. */}
-                <td className="max-w-[380px] px-4 py-3.5">
-                  {(() => {
-                    const isDead = link.status === 'dead';
-                    const isResurrected = Boolean(link.successorVerified && link.successorUrl);
-                    const destinationUrl = isResurrected ? link.successorUrl : link.url;
-                    const savedAt = link.id?.startsWith('lr_seed_') ? null : link.addedAt;
-                    const savedDate = savedAt
-                      ? new Date(savedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-                      : 'date not recorded';
-                    return (
-                      <div className="flex items-center gap-3">
-                        <SiteIcon url={link.url} title={link.title} size="md" />
-                        <div className="min-w-0">
-                          {/* Title — dead links stay unclickable; verified successors remain clickable */}
-                          {isDead && !isResurrected ? (
-                            <span
-                              title="Permanently dead — link is unreachable"
-                              className="block cursor-not-allowed select-text truncate font-medium text-zinc-400 line-through decoration-zinc-600"
-                            >
-                              {link.title}
-                            </span>
-                          ) : (
-                            <a
-                              href={safeHref(destinationUrl)}
-                              target="_blank"
-                              rel="noreferrer"
-                              title={isResurrected ? 'Open verified successor' : 'Open saved website'}
-                              className="block truncate font-medium text-white hover:text-crimson"
-                            >
-                              {link.title}
-                            </a>
-                          )}
-                          {/* URL — unclickable when dead or struck through on resurrected rows */}
-                          {isDead || isResurrected ? (
-                            <span
-                              className={`block cursor-not-allowed select-text truncate text-xs ${isResurrected ? 'text-zinc-600 line-through decoration-crimson/60 decoration-1' : 'text-zinc-500'}`}
-                            >
-                              {shortenUrl(link.url)}
-                            </span>
-                          ) : (
-                            <a
-                              href={safeHref(link.url)}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Open original saved URL"
-                              className="block truncate text-xs text-zinc-500 hover:text-zinc-300"
-                            >
-                              {shortenUrl(link.url)}
-                            </a>
-                          )}
-                          {link.status === 'resurrected' && link.successorUrl && (
-                            <a
-                              href={safeHref(link.successorUrl)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={`mt-0.5 flex items-center gap-1.5 text-xs hover:text-white ${link.exactItemInactive ? 'text-amber-300' : 'text-emerald-300'}`}
-                            >
-                              <Icon name="check" className="h-3 w-3 shrink-0" />
-                              <span className="truncate">
-                                {link.exactItemInactive ? 'Switched to website · ' : 'Verified successor · '}
-                                {shortenUrl(link.successorUrl, 42)}
+            {links.map((link, index) => {
+              const isDead = link.status === 'dead';
+              const isResurrected = Boolean(!isDead && link.successorVerified && link.successorUrl);
+              const destinationUrl = isResurrected ? link.successorUrl : link.url;
+              const safeDestination = normalizeWhitelistUrl(destinationUrl);
+              const savedAt = link.id?.startsWith('lr_seed_') ? null : link.addedAt;
+              const savedDate = savedAt
+                ? new Date(savedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+                : null;
+
+              return (
+                <motion.tr
+                  key={link.id}
+                  layout
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -16, transition: { duration: 0.16, ease: EASE } }}
+                  transition={{
+                    duration: 0.24,
+                    ease: EASE,
+                    delay: Math.min(index * 0.025, 0.22),
+                  }}
+                  className={`group border-b border-white/5 last:border-b-0 transition-colors duration-150 ${
+                    link.status === 'checking' ? 'bg-crimson/[0.04]' : 'hover:bg-white/[0.025]'
+                  }`}
+                >
+                  <td className="max-w-[390px] px-4 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <SiteIcon url={destinationUrl} title={link.title} />
+                      <div className="min-w-0 flex-1">
+                        {isDead || !safeDestination ? (
+                          <div
+                            {...NO_COPY_HANDLERS}
+                            title="Permanently Dead: locked against opening or copying"
+                            className="inline-flex max-w-full cursor-not-allowed items-center gap-1.5 font-medium text-zinc-400 line-through select-none"
+                          >
+                            <Icon name="lock" className="h-3 w-3 shrink-0 text-zinc-500" />
+                            <span className="truncate">{link.title}</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onOpenExternal?.(safeDestination)}
+                            title={isResurrected ? `Open verified successor: ${safeDestination}` : `Open website: ${safeDestination}`}
+                            className="block max-w-full truncate text-left font-medium text-white transition-colors hover:text-crimson focus:outline-none"
+                          >
+                            {link.title}
+                          </button>
+                        )}
+
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                          {isResurrected ? (
+                            <div className="flex min-w-0 flex-col">
+                              <span
+                                className={`truncate font-medium ${
+                                  link.exactItemInactive ? 'text-amber-300' : 'text-crimson'
+                                }`}
+                              >
+                                {link.exactItemInactive
+                                  ? `Switched to live site: ${shortenUrl(link.successorUrl)}`
+                                  : `Moved to ${shortenUrl(link.successorUrl)}`}
                               </span>
-                              {link.confidenceScore != null && <span className="shrink-0">{link.confidenceScore}/100</span>}
-                            </a>
-                          )}
-                          {link.isLastKnownUrl && link.lastKnownUrl && (
-                            <div className="mt-1 flex items-center gap-1.5 text-xs text-rose-300">
-                              <Icon name="archive" className="h-3 w-3 shrink-0 text-rose-400" />
-                              <span className="truncate">
-                                Last known before shutdown: {shortenUrl(link.lastKnownUrl, 38)}
+                              <span
+                                {...NO_COPY_HANDLERS}
+                                className="inline-flex cursor-not-allowed items-center gap-1 truncate text-[10px] text-zinc-500 line-through select-none"
+                              >
+                                <Icon name="lock" className="h-2.5 w-2.5 shrink-0" />
+                                From: {shortenUrl(link.url)}
                               </span>
                             </div>
+                          ) : isDead && link.isLastKnownUrl && link.lastKnownUrl ? (
+                            <span
+                              {...NO_COPY_HANDLERS}
+                              title="Last known address before shutdown (locked)"
+                              className="inline-flex cursor-not-allowed items-center gap-1 truncate font-medium text-amber-300/90 select-none"
+                            >
+                              <Icon name="lock" className="h-3 w-3 shrink-0" />
+                              <span>Last known (locked): {shortenUrl(link.lastKnownUrl)}</span>
+                            </span>
+                          ) : isDead && link.unverifiedSuccessorUrl ? (
+                            <span
+                              {...NO_COPY_HANDLERS}
+                              title="Unverified candidate URL is locked against copying or opening"
+                              className="inline-flex cursor-not-allowed items-center gap-1 truncate text-zinc-500 select-none"
+                            >
+                              <Icon name="lock" className="h-3 w-3 shrink-0" />
+                              <span>Unverified candidate (locked): {shortenUrl(link.unverifiedSuccessorUrl)}</span>
+                            </span>
+                          ) : isDead ? (
+                            <span
+                              {...NO_COPY_HANDLERS}
+                              title="Dead URL is locked against copying or opening"
+                              className="inline-flex cursor-not-allowed items-center gap-1 truncate text-zinc-500 line-through select-none"
+                            >
+                              <Icon name="lock" className="h-3 w-3 shrink-0" />
+                              <span>{shortenUrl(link.url)}</span>
+                            </span>
+                          ) : (
+                            <span className="truncate">{shortenUrl(link.url)}</span>
                           )}
-                          {!link.isLastKnownUrl && link.recoveryResult?.finalResult?.url && !link.recoveryResult.finalResult.verified && (
-                            <div className="mt-1 break-all text-[10px] text-amber-300">
-                              Unverified candidate: {link.recoveryResult.finalResult.url}
-                            </div>
-                          )}
-                          {link.exactItemInactive ? (
-                            <div className="mt-1 text-[10px] font-medium text-amber-400">
-                              Exact chat or post inactive on device — switched to parent website.
-                            </div>
-                          ) : link.status === 'resurrected' && link.successorUrl && !link.pageRecovered ? (
-                            <div className="mt-1 text-[10px] text-zinc-500">Website verified; exact page not confirmed.</div>
-                          ) : null}
-                          <div className="mt-1 text-[10px] text-zinc-600">Saved {savedDate}</div>
-                          <label className="mt-1 inline-flex items-center gap-1.5 text-[10px] text-zinc-600">
-                            Group
+
+                          {onUpdateCategory ? (
                             <select
                               aria-label={`Category for ${link.title}`}
                               value={link.category || 'Uncategorized'}
-                              onChange={(event) => onUpdateCategory?.(link.id, event.target.value)}
-                              className="rounded border border-white/10 bg-obsidian px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none focus:border-crimson/50"
+                              onChange={(e) => onUpdateCategory(link.id, e.target.value)}
+                              className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 outline-none transition-colors hover:border-white/20 focus:border-crimson/50"
                             >
-                              {link.category && !LINK_CATEGORIES.includes(link.category) && (
-                                <option value={link.category}>{link.category}</option>
-                              )}
-                              {LINK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                              {LINK_CATEGORIES.map((cat) => (
+                                <option key={cat} value={cat} className="bg-panel text-white">
+                                  {cat}
+                                </option>
+                              ))}
                             </select>
-                            {link.autoCategorized && (
-                              <span className="rounded bg-white/5 px-1 py-0.5 text-[9px] text-zinc-500" title="Automatically categorized">
-                                Auto
-                              </span>
-                            )}
-                          </label>
-                          {link.lastError && <div className="mt-1 text-[10px] text-crimson" title={link.lastError.message}>Backend error: {link.lastError.code}</div>}
+                          ) : link.category ? (
+                            <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-400">
+                              {link.category}
+                            </span>
+                          ) : null}
+
+                          {savedDate && (
+                            <span
+                              title={new Date(savedAt).toLocaleString()}
+                              className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-500"
+                            >
+                              <Icon name="clock" className="h-2.5 w-2.5" />
+                              {savedDate}
+                            </span>
+                          )}
                         </div>
                       </div>
-                    );
-                  })()}
-                </td>
-
-                {/* Status badge */}
-                <td className="px-4 py-3.5">
-                  <StatusBadge
-                    status={link.status}
-                    detail={link.checkingPhase}
-                    exactItemInactive={link.exactItemInactive}
-                  />
-                </td>
-
-                {/* Last checked */}
-                <td className="whitespace-nowrap px-4 py-3.5">
-                  <div className="flex items-center gap-2 text-xs text-zinc-400">
-                    <Icon name="clock" className="h-3.5 w-3.5 text-zinc-600" />
-                    {timeAgo(link.lastChecked)}
-                  </div>
-                  {link.statusCode ? (
-                    <div className="mt-0.5 pl-[22px] text-[10px] text-zinc-600">
-                      HTTP {link.statusCode}
                     </div>
-                  ) : null}
-                </td>
+                  </td>
 
-                {/* Passive utility actions */}
-                <td className="px-4 py-3.5">
-                  <div className="flex items-center justify-end gap-2 opacity-60 transition-opacity group-hover:opacity-100">
-                    {link.status !== 'checking' && link.status !== 'dead' && (
-                      <motion.a
-                        href={safeHref(link.successorVerified && link.successorUrl ? link.successorUrl : link.url)}
-                        target="_blank"
-                        rel="noreferrer"
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.92 }}
-                        transition={{ type: 'spring', stiffness: 450, damping: 20 }}
-                        title={link.successorVerified ? 'Open verified successor' : 'Open saved website'}
-                        aria-label={link.successorVerified ? `Open verified successor for ${link.title}` : `Open saved website: ${link.title}`}
-                        className="rounded-md border border-white/10 p-1.5 text-zinc-400 hover:border-white/30 hover:text-white"
+                  <td className="px-4 py-3.5">
+                    <StatusBadge
+                      status={link.status}
+                      detail={link.lastPhase}
+                      exactItemInactive={link.exactItemInactive}
+                    />
+                  </td>
+
+                  <td className="px-4 py-3.5 text-xs tabular-nums text-zinc-400">
+                    {link.status === 'checking' ? 'Now' : timeAgo(link.lastChecked)}
+                  </td>
+
+                  <td className="px-4 py-3.5 text-right">
+                    <div className="flex items-center justify-end gap-1.5 opacity-80 transition-opacity group-hover:opacity-100">
+                      {link.status !== 'checking' && !isDead && safeDestination && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenExternal?.(safeDestination)}
+                          title={isResurrected ? 'Open verified successor' : 'Open saved website'}
+                          aria-label={isResurrected ? `Open verified successor for ${link.title}` : `Open saved website: ${link.title}`}
+                          className="rounded-md border border-white/10 p-1.5 text-zinc-400 transition-colors hover:border-white/25 hover:text-white active:scale-95"
+                        >
+                          <Icon name="external" className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDelete(link.id)}
+                        aria-label={`Delete ${link.title}`}
+                        className="rounded-md border border-white/10 p-1.5 text-zinc-400 transition-colors hover:border-crimson/50 hover:text-crimson active:scale-95"
                       >
-                        <Icon name="external" className="h-3.5 w-3.5" />
-                      </motion.a>
-                    )}
-                    <motion.button
-                      type="button"
-                      onClick={() => onDelete(link.id)}
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.92 }}
-                      transition={{ type: 'spring', stiffness: 450, damping: 20 }}
-                      aria-label={`Delete ${link.title}`}
-                      className="rounded-md border border-white/10 p-1.5 text-zinc-400 hover:border-crimson/50 hover:text-crimson"
-                    >
-                      <Icon name="trash" className="h-3.5 w-3.5" />
-                    </motion.button>
-                  </div>
-                </td>
-              </motion.tr>
-            ))}
+                        <Icon name="trash" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </motion.tr>
+              );
+            })}
           </AnimatePresence>
         </tbody>
       </table>

@@ -7,12 +7,15 @@ import ResurrectorView from './ResurrectorView.jsx';
 import SettingsView from './SettingsView.jsx';
 import Toast from '../components/Toast.jsx';
 import Icon from '../components/Icon.jsx';
+import LeaveWarningModal from '../components/LeaveWarningModal.jsx';
 import {
   AUTO_SYNC_LABEL,
   checkAllLinks,
   deleteLink,
   getLinks,
   getSettings,
+  isWhitelistedDestination,
+  normalizeWhitelistUrl,
   updateLink,
 } from '../services/linkService.js';
 import { applyThemeToDocument, loadWallpaperMedia } from '../services/appearanceService.js';
@@ -45,7 +48,7 @@ const VIEW_META = {
   },
   resurrector: {
     title: 'Link Resurrector',
-    subtitle: 'Follow verified migrations across generations and review their evidence.',
+    subtitle: 'Trace and verify the latest live destination for any broken or moved URL.',
   },
 };
 
@@ -61,6 +64,8 @@ export default function DashboardApp() {
   const [view, setView] = useState(getInitialView);
   const [links, setLinks] = useState([]);
   const [theme, setThemeState] = useState('dark');
+  const [leaveWhitelist, setLeaveWhitelist] = useState([]);
+  const [pendingExternalUrl, setPendingExternalUrl] = useState(null);
   const [wallpaper, setWallpaper] = useState({ kind: 'none', mediaUrl: '', snapshotDataUrl: '' });
   const [toast, setToast] = useState(null);
   const [sweeping, setSweeping] = useState(false);
@@ -71,6 +76,7 @@ export default function DashboardApp() {
     try {
       const s = await getSettings();
       setThemeState(s.theme || 'dark');
+      setLeaveWhitelist(Array.isArray(s.leaveWhitelist) ? s.leaveWhitelist : []);
       applyThemeToDocument(s.theme || 'dark');
       const media = await loadWallpaperMedia();
       if (objectUrlRef.current && objectUrlRef.current !== media.mediaUrl) {
@@ -198,15 +204,12 @@ export default function DashboardApp() {
           <div
             className={`absolute inset-0 ${
               theme === 'light'
-                ? 'bg-white/65 backdrop-blur-[2px]'
-                : 'bg-black/60 backdrop-blur-[2px]'
+                ? 'bg-gradient-to-b from-white/35 via-white/25 to-white/45'
+                : 'bg-gradient-to-b from-black/30 via-black/20 to-black/45'
             }`}
           />
         </div>
       )}
-
-      {/* Ambient crimson glow */}
-      <div className="pointer-events-none fixed -top-40 right-0 z-0 h-96 w-[38rem] rounded-full bg-crimson/[0.06] blur-3xl" />
 
       <div className="relative z-10 flex h-full">
         <Sidebar view={view} onNavigate={setView} deadCount={deadCount} />
@@ -216,49 +219,44 @@ export default function DashboardApp() {
         <div className="mx-auto max-w-5xl px-8 py-8">
           {/* View header */}
           <motion.header
-            initial={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="mb-6 flex items-start justify-between"
           >
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white">
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
                 {meta.title}
               </h1>
-              {meta.subtitle && <p className="mt-0.5 text-sm text-zinc-500">{meta.subtitle}</p>}
+              {meta.subtitle && <p className="mt-0.5 text-sm text-zinc-400">{meta.subtitle}</p>}
             </div>
             {!isAbout && !isResurrector && !isSettings && (
               <div className="flex items-center gap-2">
                 {/* Auto-sync cadence indicator */}
-                <motion.span
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
+                <span
                   title="The autonomous checker sweeps your vault in the background on this cadence"
-                  className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-medium text-zinc-400 md:flex"
+                  className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium text-zinc-400 md:flex"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       sweeping
-                        ? 'animate-pulse-dot bg-crimson shadow-glow-xs'
+                        ? 'animate-pulse-dot bg-crimson'
                         : 'animate-pulse-dot bg-emerald-400'
                     }`}
                   />
                   {AUTO_SYNC_LABEL}
-                </motion.span>
-
-                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-medium text-zinc-500">
-                  v1.1.1
                 </span>
-                <motion.button
+
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium tabular-nums text-zinc-400">
+                  v1.2.0
+                </span>
+                <button
                   type="button"
                   onClick={handleCheckAll}
                   disabled={sweeping}
-                  whileHover={{ scale: sweeping ? 1 : 1.03 }}
-                  whileTap={{ scale: sweeping ? 1 : 0.96 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed ${
+                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed ${
                     sweeping
-                      ? 'border border-crimson/50 bg-crimson/10 text-crimson shadow-glow-xs'
+                      ? 'border border-crimson/50 bg-crimson/10 text-crimson'
                       : 'border border-crimson/40 bg-crimson/10 text-crimson hover:bg-crimson/20'
                   }`}
                 >
@@ -267,30 +265,42 @@ export default function DashboardApp() {
                     className={`h-3.5 w-3.5 ${sweeping ? 'animate-spin' : ''}`}
                   />
                   {sweeping ? 'Auto-Checking…' : 'Check All Now'}
-                </motion.button>
+                </button>
               </div>
             )}
           </motion.header>
 
-          {/* Animated view transitions: fade + subtle vertical slide */}
+          {/* Smooth architectural view transitions */}
           <AnimatePresence mode="wait">
             <motion.div
               key={view}
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               {isAbout ? (
                 <AboutView />
               ) : isSettings ? (
                 <SettingsView
+                  links={links}
                   onFlash={flash}
                   onSettingsChange={refreshAppearance}
                   onVaultChange={setLinks}
                 />
               ) : isResurrector ? (
-                <ResurrectorView onSaved={setLinks} />
+                <ResurrectorView
+                  onSaved={setLinks}
+                  onOpenExternal={(rawUrl) => {
+                    const normalized = normalizeWhitelistUrl(rawUrl);
+                    if (!normalized) return;
+                    if (isWhitelistedDestination(normalized, leaveWhitelist)) {
+                      window.open(normalized, '_blank', 'noopener,noreferrer');
+                      return;
+                    }
+                    setPendingExternalUrl(normalized);
+                  }}
+                />
               ) : (
                 <LinksView
                   links={links}
@@ -298,12 +308,31 @@ export default function DashboardApp() {
                   showStats={view === 'overview'}
                   onDelete={handleDelete}
                   onUpdateCategory={handleCategoryUpdate}
+                  onOpenExternal={(rawUrl) => {
+                    const normalized = normalizeWhitelistUrl(rawUrl);
+                    if (!normalized) return;
+                    if (isWhitelistedDestination(normalized, leaveWhitelist)) {
+                      window.open(normalized, '_blank', 'noopener,noreferrer');
+                      return;
+                    }
+                    setPendingExternalUrl(normalized);
+                  }}
                 />
               )}
             </motion.div>
           </AnimatePresence>
         </div>
       </main>
+
+      <LeaveWarningModal
+        targetUrl={pendingExternalUrl}
+        onCancel={() => setPendingExternalUrl(null)}
+        onConfirm={(verifiedUrl) => {
+          setPendingExternalUrl(null);
+          const safe = normalizeWhitelistUrl(verifiedUrl);
+          if (safe) window.open(safe, '_blank', 'noopener,noreferrer');
+        }}
+      />
 
       <Toast toast={toast} />
     </div>

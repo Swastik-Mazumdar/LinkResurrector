@@ -61,7 +61,7 @@ async function handle(message) {
   diag('request', { type: message?.type ?? null });
   try {
     if (message.type === 'health') {
-      send({ requestId, type: 'done', result: { ok: true, version: '1.1.1', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
+      send({ requestId, type: 'done', result: { ok: true, version: '1.2.0', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
       return;
     }
     const url = validUrl(message.url);

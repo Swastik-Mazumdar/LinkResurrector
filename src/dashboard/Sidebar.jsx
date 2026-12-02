@@ -1,92 +1,71 @@
 import { motion } from 'framer-motion';
-import Logo from '../components/Logo.jsx';
 import Icon from '../components/Icon.jsx';
+import Logo from '../components/Logo.jsx';
 import { AUTO_SYNC_LABEL } from '../services/linkService.js';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: 'grid' },
+  { id: 'links', label: 'Saved Links', icon: 'link' },
+  { id: 'dead', label: 'Dead · 404s', icon: 'x-circle', badge: true },
   { id: 'resurrector', label: 'Resurrector', icon: 'activity' },
-  { id: 'links', label: 'All Links', icon: 'link' },
-  { id: 'dead', label: 'Permanently Dead', icon: 'x-circle' },
-  { id: 'resurrected', label: 'Resurrected', icon: 'archive' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'about', label: 'About', icon: 'info' },
 ];
 
-/**
- * Dashboard sidebar with the framer-motion `layoutId` sliding pill indicator
- * (plus a crimson edge glow that slides in lockstep) and the bottom auto-sync
- * cadence pill.
- */
+const EASE = [0.22, 1, 0.36, 1];
+
 export default function Sidebar({ view, onNavigate, deadCount }) {
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-white/10 bg-panel">
-      <div className="px-5 py-5">
-        <Logo size="md" />
+    <aside className="flex w-60 shrink-0 flex-col border-r border-white/10 bg-panel px-4 py-6">
+      <div className="px-2 pb-6">
+        <Logo size="md" showWordmark />
       </div>
 
-      <nav className="flex-1 space-y-1 px-3" aria-label="Dashboard sections">
+      <nav aria-label="Dashboard sections" className="flex-1 space-y-1">
         {NAV_ITEMS.map((item) => {
           const active = view === item.id;
           return (
-            <motion.button
+            <button
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              whileTap={{ scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 450, damping: 26 }}
-              className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
-                active
-                  ? 'text-white'
-                  : 'text-zinc-500 hover:text-zinc-200'
+              className={`relative flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 ${
+                active ? 'text-white' : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
               }`}
             >
               {active && (
-                <>
-                  {/* Sliding white pill */}
-                  <motion.span
-                    layoutId="lr-nav-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-lg border border-white/10 bg-white/[0.07]"
-                  />
-                  {/* Sliding crimson edge glow */}
-                  <motion.span
-                    layoutId="lr-nav-glow"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-crimson shadow-glow-sm"
-                  />
-                </>
-              )}
-              <Icon name={item.icon} className="relative h-4 w-4" />
-              <span className="relative font-medium">{item.label}</span>
-              {item.id === 'dead' && deadCount > 0 && (
                 <motion.span
-                  key={deadCount}
-                  initial={{ scale: 0.6, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="relative ml-auto rounded-full bg-crimson/15 px-1.5 py-0.5 text-[10px] font-bold text-crimson"
-                >
-                  {deadCount}
-                </motion.span>
+                  layoutId="lr-nav-pill"
+                  transition={{ duration: 0.24, ease: EASE }}
+                  className="absolute inset-0 rounded-lg border border-crimson/25 bg-crimson/[0.11]"
+                />
               )}
-            </motion.button>
+
+              <span className="relative z-10 flex items-center gap-2.5">
+                <Icon
+                  name={item.icon}
+                  className={`h-4 w-4 transition-colors ${active ? 'text-crimson' : ''}`}
+                />
+                {item.label}
+              </span>
+              {item.badge && deadCount > 0 && (
+                <span className="relative z-10 rounded-full bg-crimson/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-crimson">
+                  {deadCount}
+                </span>
+              )}
+            </button>
           );
         })}
       </nav>
 
-      {/* Bottom auto-sync status pill */}
-      <div className="p-3">
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-obsidian px-3 py-2.5"
-        >
-          <span className="h-2 w-2 animate-pulse-dot rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]" />
-          <span className="text-[11px] leading-tight text-zinc-400">
-            {AUTO_SYNC_LABEL}
-          </span>
-        </motion.div>
+      <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-xs text-zinc-400">
+        <div className="flex items-center gap-2 font-medium text-zinc-200">
+          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse-dot" />
+          Autonomous Mode
+        </div>
+        <p className="mt-1 leading-relaxed text-[11px] text-zinc-500">
+          {AUTO_SYNC_LABEL}. Quiet background verification keeps vault health current.
+        </p>
       </div>
     </aside>
   );

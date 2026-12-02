@@ -47,7 +47,7 @@ export function createApiServer(deps) {
         ok: true,
         service: 'linkresurrector-engine',
         runtime: 'daemon',
-        version: '1.1.1',
+        version: '1.2.0',
         uptimeSeconds: Math.round(process.uptime()),
         providers: {
           search: {

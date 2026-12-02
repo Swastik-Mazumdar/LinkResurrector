@@ -2,160 +2,183 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --lr-bg-rgb: 18 20 23;
+  --lr-panel-rgb: 25 28 33;
+  --lr-accent-rgb: 217 95 56;
+  --lr-accent-deep-rgb: 184 73 37;
+  --lr-text-rgb: 235 238 242;
+}
+
 @layer base {
   html,
   body {
     @apply bg-obsidian text-frost antialiased;
-  }
-
-  body {
-    @apply font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   ::selection {
-    background: rgba(239, 68, 68, 0.35);
-    color: #ffffff;
+    background: rgb(var(--lr-accent-rgb) / 0.28);
+    color: #fff;
   }
 
-  /* Sleek dark scrollbars */
-  *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
   }
-  *::-webkit-scrollbar-track {
+  ::-webkit-scrollbar-track {
     background: transparent;
   }
-  *::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    border: 2px solid #09090b;
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: 9999px;
   }
-  *::-webkit-scrollbar-thumb:hover {
-    background: rgba(239, 68, 68, 0.45);
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--lr-accent-rgb) / 0.55);
   }
 }
 
-/* =====================================================================
- * Light Mode Theme Overrides (activated via Settings -> Theme)
- * Keeps dark mode 100% unchanged while providing crisp Light Mode UX.
- * ===================================================================== */
+/* ============================================================================
+   Warm Architectural Light Mode (html.theme-light)
+   ============================================================================ */
+html.theme-light {
+  color-scheme: light;
+  --lr-bg-rgb: 244 242 237;
+  --lr-panel-rgb: 252 251 248;
+  --lr-accent-rgb: 196 69 34;
+  --lr-accent-deep-rgb: 158 51 21;
+  --lr-text-rgb: 23 25 30;
+}
+
 html.theme-light,
 html.theme-light body {
-  background-color: #f4f5f7;
-  color: #18181b;
+  background-color: #f4f2ed !important;
+  color: #17191e !important;
 }
 
-html.theme-light .bg-obsidian,
-html.theme-light .bg-obsidian\/70,
-html.theme-light .bg-obsidian\/80 {
-  background-color: #f4f5f7 !important;
+html.theme-light ::selection {
+  background: rgba(196, 69, 34, 0.2);
+  color: #17191e;
 }
 
-html.theme-light .bg-panel,
-html.theme-light .bg-panel\/40,
-html.theme-light .bg-panel\/60,
-html.theme-light .bg-panel\/70,
-html.theme-light .bg-panel\/80 {
-  background-color: rgba(255, 255, 255, 0.9) !important;
+html.theme-light .text-white {
+  color: #17191e !important;
 }
 
-html.theme-light .bg-white\/5,
-html.theme-light .bg-white\/\[0\.02\],
-html.theme-light .bg-white\/\[0\.03\],
-html.theme-light .bg-white\/\[0\.05\],
-html.theme-light .bg-white\/\[0\.07\] {
-  background-color: rgba(9, 9, 11, 0.045) !important;
-}
-
-html.theme-light .bg-white\/10,
-html.theme-light .bg-white\/15 {
-  background-color: rgba(9, 9, 11, 0.09) !important;
-}
-
-html.theme-light .border-white\/5,
-html.theme-light .border-white\/10,
-html.theme-light .border-white\/15,
-html.theme-light .border-white\/20 {
-  border-color: rgba(9, 9, 11, 0.11) !important;
-}
-
-html.theme-light .text-white,
-html.theme-light .text-frost,
-html.theme-light .text-zinc-200 {
-  color: #111827 !important;
-}
-
-html.theme-light .text-zinc-300 {
-  color: #27272a !important;
-}
-
-html.theme-light .text-zinc-400 {
-  color: #52525b !important;
-}
-
-html.theme-light .text-zinc-500,
-html.theme-light .text-zinc-600 {
-  color: #71717a !important;
-}
-
-/* Preserve crisp white text on solid crimson primary buttons & badges */
-html.theme-light .bg-crimson,
-html.theme-light .bg-crimson *,
-html.theme-light .bg-crimson-deep,
-html.theme-light .bg-crimson-deep * {
+/* Preserve white text on solid accent buttons */
+html.theme-light button.bg-crimson,
+html.theme-light a.bg-crimson,
+html.theme-light button.bg-crimson-deep,
+html.theme-light .bg-crimson.text-white {
   color: #ffffff !important;
 }
 
-html.theme-light .text-emerald-300 {
-  color: #059669 !important;
+html.theme-light .text-zinc-200 {
+  color: #272a30 !important;
 }
-
-html.theme-light .text-amber-300 {
-  color: #b45309 !important;
+html.theme-light .text-zinc-300 {
+  color: #363a42 !important;
 }
-
-html.theme-light .text-sky-200,
-html.theme-light .text-sky-300 {
-  color: #0369a1 !important;
+html.theme-light .text-zinc-400 {
+  color: #545b66 !important;
 }
-
-html.theme-light .text-rose-300 {
+html.theme-light .text-zinc-500 {
+  color: #6b7280 !important;
+}
+html.theme-light .text-zinc-600 {
+  color: #7b828e !important;
+}
+html.theme-light .text-emerald-300,
+html.theme-light .text-emerald-400 {
+  color: #157a54 !important;
+}
+html.theme-light .text-amber-300,
+html.theme-light .text-amber-400 {
+  color: #a16207 !important;
+}
+html.theme-light .text-rose-300,
+html.theme-light .text-rose-400 {
   color: #be123c !important;
 }
 
-html.theme-light *::-webkit-scrollbar-thumb {
-  background: rgba(9, 9, 11, 0.2);
-  border: 2px solid #f4f5f7;
+html.theme-light .border-white\/10 {
+  border-color: rgba(23, 25, 30, 0.1) !important;
+}
+html.theme-light .border-white\/15 {
+  border-color: rgba(23, 25, 30, 0.14) !important;
+}
+html.theme-light .border-white\/20 {
+  border-color: rgba(23, 25, 30, 0.2) !important;
+}
+html.theme-light .border-white\/5 {
+  border-color: rgba(23, 25, 30, 0.06) !important;
 }
 
-/* =====================================================================
- * Wallpaper Glassmorphism Layer (Dark & Light modes)
- * ===================================================================== */
-.lr-wallpaper-surface {
+html.theme-light .bg-white\/5,
+html.theme-light .bg-white\/\[0\.05\],
+html.theme-light .bg-white\/\[0\.04\],
+html.theme-light .bg-white\/\[0\.03\],
+html.theme-light .bg-white\/\[0\.02\],
+html.theme-light .bg-white\/\[0\.01\] {
+  background-color: rgba(23, 25, 30, 0.035) !important;
+}
+
+html.theme-light .hover\:bg-white\/10:hover,
+html.theme-light .hover\:bg-white\/\[0\.08\]:hover,
+html.theme-light .hover\:bg-white\/\[0\.05\]:hover,
+html.theme-light .hover\:bg-white\/5:hover {
+  background-color: rgba(23, 25, 30, 0.065) !important;
+}
+
+html.theme-light .hover\:text-white:hover {
+  color: #17191e !important;
+}
+
+/* ============================================================================
+   High-clarity Wallpaper Surface Panels
+   Note: The wallpaper background itself is never blurred so HD photos/videos stay sharp;
+   only floating UI cards use clean glass translucency for comfortable contrast.
+   ============================================================================ */
+.lr-has-wallpaper .bg-panel\/80,
+.lr-has-wallpaper .bg-panel\/85,
+.lr-has-wallpaper .bg-panel\/90,
+.lr-has-wallpaper .bg-panel\/95 {
+  background-color: rgba(25, 28, 33, 0.78) !important;
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+}
+
+html.theme-light .lr-has-wallpaper .bg-panel\/80,
+html.theme-light .lr-has-wallpaper .bg-panel\/85,
+html.theme-light .lr-has-wallpaper .bg-panel\/90,
+html.theme-light .lr-has-wallpaper .bg-panel\/95 {
+  background-color: rgba(252, 251, 248, 0.82) !important;
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+}
+
+.lr-has-wallpaper .bg-obsidian {
   background-color: transparent !important;
 }
 
-.lr-has-wallpaper .bg-panel,
-.lr-has-wallpaper .bg-panel\/40,
-.lr-has-wallpaper .bg-panel\/60,
-.lr-has-wallpaper .bg-panel\/70,
-.lr-has-wallpaper .bg-panel\/80 {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+.lr-has-wallpaper aside.bg-panel {
+  background-color: rgba(20, 22, 26, 0.78) !important;
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
 }
 
-html.theme-dark .lr-has-wallpaper .bg-panel,
-html.theme-dark .lr-has-wallpaper .bg-panel\/40,
-html.theme-dark .lr-has-wallpaper .bg-panel\/60,
-html.theme-dark .lr-has-wallpaper .bg-panel\/70,
-html.theme-dark .lr-has-wallpaper .bg-panel\/80 {
-  background-color: rgba(14, 14, 18, 0.72) !important;
+html.theme-light .lr-has-wallpaper aside.bg-panel {
+  background-color: rgba(252, 251, 248, 0.84) !important;
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
 }
 
-html.theme-light .lr-has-wallpaper .bg-panel,
-html.theme-light .lr-has-wallpaper .bg-panel\/40,
-html.theme-light .lr-has-wallpaper .bg-panel\/60,
-html.theme-light .lr-has-wallpaper .bg-panel\/70,
-html.theme-light .lr-has-wallpaper .bg-panel\/80 {
-  background-color: rgba(255, 255, 255, 0.78) !important;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

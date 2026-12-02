@@ -52,15 +52,22 @@ if (typeof chrome !== 'undefined' && chrome.webRequest?.onHeadersReceived) {
   chrome.webRequest.onHeadersReceived.addListener(
     (details) => {
       if (!REDIRECT_STATUSES.has(details.statusCode)) return;
-      const isOwnRequest =
-        details.tabId === -1 ||
+      if (typeof details.url !== 'string' || !/^https?:\/\//i.test(details.url)) return;
+      const initiatorMatchesSelf =
+        !details.initiator || details.initiator === extOrigin || details.initiator === 'null';
+      const isOwnTabless = details.tabId === -1 && initiatorMatchesSelf;
+      const isOwnOrigin =
         details.initiator === extOrigin ||
-        String(details.documentUrl || '').startsWith(extOrigin);
-      if (!isOwnRequest) return;
+        String(details.documentUrl || '').startsWith(`${extOrigin}/`);
+      if (!isOwnTabless && !isOwnOrigin) return;
       const locHeader = details.responseHeaders?.find(
         (h) => h.name && h.name.toLowerCase() === 'location'
       );
-      if (locHeader?.value) {
+      if (
+        locHeader?.value &&
+        locHeader.value.length <= 2048 &&
+        !/[\r\n\u0000]/.test(locHeader.value)
+      ) {
         recordRedirect(details.url, details.statusCode, locHeader.value);
       }
     },

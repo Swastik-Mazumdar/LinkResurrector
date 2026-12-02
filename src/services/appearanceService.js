@@ -168,14 +168,27 @@ export function matchesMediaMagic(bytes, kind, mime = '') {
   return false;
 }
 
-/** Captures a lightweight JPEG snapshot suitable for displaying in the Popup menu. */
+function encodeCrispSnapshot(canvas) {
+  // Prefer high-efficiency WebP when supported, falling back to high-quality JPEG
+  const webp = canvas.toDataURL('image/webp', 0.94);
+  if (webp.startsWith('data:image/webp') && webp.length <= 2_400_000) {
+    return webp;
+  }
+  const jpegHigh = canvas.toDataURL('image/jpeg', 0.93);
+  if (jpegHigh.length <= 2_400_000) {
+    return jpegHigh;
+  }
+  return canvas.toDataURL('image/jpeg', 0.86);
+}
+
+/** Captures a high-resolution snapshot suitable for instant paint and the Popup menu. */
 export async function captureMediaSnapshot(blob, kind) {
   if (typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') {
     return '';
   }
 
   const objectUrl = URL.createObjectURL(blob);
-  const MAX_WIDTH = 720;
+  const MAX_WIDTH = 1920;
 
   try {
     if (kind === 'image') {
@@ -192,8 +205,10 @@ export async function captureMediaSnapshot(blob, kind) {
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, w, h);
-      return canvas.toDataURL('image/jpeg', 0.86);
+      return encodeCrispSnapshot(canvas);
     }
 
     // Video live-wallpaper snapshot: load metadata/frame, seek cleanly, and capture canvas frame
@@ -224,15 +239,17 @@ export async function captureMediaSnapshot(blob, kind) {
       });
     }
 
-    const vw = video.videoWidth || 720;
-    const vh = video.videoHeight || 480;
+    const vw = video.videoWidth || 1280;
+    const vh = video.videoHeight || 720;
     const scale = vw > MAX_WIDTH ? MAX_WIDTH / vw : 1;
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(vw * scale));
     canvas.height = Math.max(1, Math.round(vh * scale));
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.85);
+    return encodeCrispSnapshot(canvas);
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
