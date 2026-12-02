@@ -191,7 +191,7 @@ export default function ResurrectorView({ onSaved }) {
             ) : (
               <p className="mt-3 text-sm text-zinc-400">{originalLive ? 'The submitted URL is responding; no resurrection was needed.' : 'The available evidence did not establish a current legitimate successor.'}</p>
             )}
-            <div className="mt-3 text-xs text-zinc-500">Original status: {result.originalStatus?.reason ?? 'unknown'}{result.originalStatus?.httpStatus ? ` · HTTP ${result.originalStatus.httpStatus}` : ''}</div>
+            <div className="mt-3 text-xs text-zinc-500">Original status: {result.originalStatus?.reason ?? 'unknown'}{result.originalStatus?.httpStatus ? ` · HTTP ${result.originalStatus.httpStatus}` : ''}{result.originalStatus?.finalUrl && result.originalStatus.finalUrl !== result.originalUrl ? ` → ${result.originalStatus.finalUrl}` : ''}</div>
           </section>
 
           <section className="rounded-xl border border-white/10 bg-panel/70 p-5">

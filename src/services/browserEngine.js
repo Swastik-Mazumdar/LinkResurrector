@@ -132,6 +132,7 @@ export function createBrowserFetcher(defaults = {}) {
           body: method !== 'GET' && method !== 'HEAD' ? options.body : undefined,
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
+          cache: 'no-store',
           redirect: 'manual',
           signal: controller.signal,
         });
@@ -173,6 +174,7 @@ export function createBrowserFetcher(defaults = {}) {
             body: method !== 'GET' && method !== 'HEAD' ? options.body : undefined,
             credentials: 'omit',
             referrerPolicy: 'no-referrer',
+            cache: 'no-store',
             redirect: 'follow',
             signal: followController.signal,
           });

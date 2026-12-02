@@ -89,6 +89,7 @@ export function createOrchestrator(deps) {
           httpStatus: health.httpStatus,
           reason: health.reason,
           suspect: health.suspect ?? null,
+          finalUrl: health.finalUrl ?? null,
         });
       } else {
         const existing = migrationChain.find(
@@ -748,6 +749,7 @@ export function createOrchestrator(deps) {
         httpStatus: chainEntry.httpStatus ?? null,
         reason: chainEntry.reason ?? null,
         suspect: chainEntry.suspect ?? null,
+        finalUrl: chainEntry.finalUrl ?? null,
       };
     }
 
