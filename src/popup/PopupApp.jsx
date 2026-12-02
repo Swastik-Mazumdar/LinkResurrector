@@ -209,7 +209,7 @@ export default function PopupApp() {
   ];
 
   return (
-    <div className={`relative w-[392px] min-h-[480px] overflow-hidden bg-obsidian p-3.5 text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+    <div className={`relative w-[392px] overflow-hidden bg-obsidian p-3.5 text-frost ${pendingExternalUrl ? 'min-h-[360px]' : ''} ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
       {/* Wallpaper layer rendered cleanly without blur */}
       {hasWallpaper && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -422,19 +422,22 @@ export default function PopupApp() {
           </button>
         </form>
 
-        {/* Quiet Footer Actions */}
-        <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
-          <button
-            type="button"
-            onClick={handleOpenDashboard}
-            className="inline-flex items-center gap-1 font-medium text-zinc-300 transition-colors hover:text-white"
-          >
-            <span>Open Dashboard</span>
-            <Icon name="external" className="h-3 w-3" />
-          </button>
-          <span className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+        {/* Full Dashboard Action Button */}
+        <button
+          type="button"
+          onClick={handleOpenDashboard}
+          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white active:scale-[0.99]"
+        >
+          <Icon name="external" className="h-3.5 w-3.5" />
+          <span>Open Full Dashboard</span>
+        </button>
+
+        {/* Footer Metadata */}
+        <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-2.5 font-mono text-[10px] tabular-nums text-zinc-500">
+          <span>{links.length} saved links in vault</span>
+          <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            {links.length} · {AUTO_SYNC_LABEL}
+            {AUTO_SYNC_LABEL}
           </span>
         </div>
 
