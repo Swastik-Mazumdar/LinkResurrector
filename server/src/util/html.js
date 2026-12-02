@@ -34,12 +34,15 @@ const INFRA_HOSTS = new Set([
   'googletagmanager.com', 'facebook.com', 'twitter.com', 'x.com',
   'instagram.com', 'youtube.com', 'linkedin.com', 'tiktok.com',
   'pinterest.com', 'reddit.com', 'whatsapp.com', 't.me',
-  // Vocabulary/namespace hosts (RDFa prefixes, JSON-LD contexts, og: meta).
+  // Vocabulary/namespace hosts (RDFa prefixes, JSON-LD contexts, og: meta, CMS/font schemas).
   // Pages embed `https://ogp.me/ns#` and `https://schema.org/...` markers in
   // nearly every document; they are protocol identifiers, never successors.
   'ogp.me', 'schema.org', 'w3.org', 'purl.org', 'xmlns.com',
   'data-vocabulary.org', 'microformats.org', 'dublincore.org', 'rdfs.org',
   'json-ld.org', 'vocab.org', 'opengraphprotocol.org', 'ampproject.org',
+  'gmpg.org', 'yoast.com', 'api.w.org', 'w.org', 's.w.org', 'wordpress.org',
+  'fonts.googleapis.com', 'fonts.gstatic.com', 'gravatar.com',
+  'cdnjs.cloudflare.com', 'unpkg.com', 'jsdelivr.net', 'bootstrapcdn.com', 'fontawesome.com',
   // Domain seizure and anti-piracy landing portals (not successors)
   'alliance4creativity.com', 'ace-alliance.org', 'mpa-i.org', 'brein.nl',
   'fbi.gov', 'ice.gov', 'justice.gov', 'europol.europa.eu', 'cityoflondon.police.uk',

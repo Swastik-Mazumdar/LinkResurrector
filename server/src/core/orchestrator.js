@@ -290,7 +290,12 @@ export function createOrchestrator(deps) {
         if (!archived.body) continue;
 
         const extracted = extractEvidence(archived.body, normalizeArchivedUrl(snapshot.original), {});
-        if (generation === 0 && !originalIdentity && extracted.identity?.title) {
+        if (
+          generation === 0 &&
+          !originalIdentity &&
+          extracted.identity?.title &&
+          !isErrorOrPlaceholderTitle(extracted.identity.title)
+        ) {
           originalIdentity = extracted.identity;
           identityForNext = originalIdentity;
         }
@@ -936,4 +941,11 @@ function normalizeArchivedUrl(original) {
   } catch {
     return original;
   }
+}
+
+const PLACEHOLDER_ARCHIVE_TITLE_PATTERN =
+  /^(?:(?:website|site|page|domain|account)\s+(?:is\s+)?(?:no longer available|currently unavailable|unavailable|suspended|expired|for sale|not found|under construction)|(?:404|403|410|500|502|503)\b|(?:page|site) not found|just a moment|attention required|redirecting|loading|access denied)/i;
+
+function isErrorOrPlaceholderTitle(title) {
+  return PLACEHOLDER_ARCHIVE_TITLE_PATTERN.test(String(title || '').trim());
 }

@@ -29,8 +29,56 @@ export function createWaybackClient({ fetcher, config, logger }) {
   const cache = createTtlCache(config.cacheTtlMs, 200);
   const gate = createRateGate(wayback.minIntervalMs);
 
+  const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
+
+  async function fetchCdx(targetUrl, filter, limit, { throwOnMalformed = true } = {}) {
+    const params = new URLSearchParams({
+      url: targetUrl,
+      output: 'json',
+      fl: CDX_FIELDS,
+      filter,
+      collapse: 'digest',
+      sort: 'reverse',
+      limit: String(limit),
+    });
+
+    let response;
+    try {
+      response = await gate(() =>
+        fetcher(`${wayback.cdxEndpoint}?${params}`, {
+          timeoutMs: waybackTimeoutMs,
+          maxBytes: config.maxResponseBytes,
+          headers: { accept: 'application/json', 'user-agent': WAYBACK_USER_AGENT },
+        })
+      );
+    } catch {
+      return { response: null, rows: [] };
+    }
+
+    if (response && (response.status === 429 || response.status === 503)) {
+      throw new LrError(ERROR_CODES.WAYBACK_UNAVAILABLE, 'Wayback Machine is rate limiting us.', {
+        status: 502,
+      });
+    }
+
+    let rows = [];
+    if (response && response.status === 200) {
+      try {
+        rows = parseCdx(response.body);
+      } catch (error) {
+        if (throwOnMalformed) {
+          throw new LrError(ERROR_CODES.WAYBACK_UNAVAILABLE, 'Wayback CDX returned malformed data.', {
+            status: 502,
+            cause: error,
+          });
+        }
+      }
+    }
+    return { response, rows };
+  }
+
   /**
-   * Queries the CDX API for successful HTML captures of a URL.
+   * Queries the CDX API for successful HTML and redirect captures of a URL.
    * Collapses digest duplicates, filters junk, spreads selections across
    * history (earliest, spaced middle, latest) instead of blindly taking
    * the newest capture.
@@ -43,48 +91,30 @@ export function createWaybackClient({ fetcher, config, logger }) {
     const cached = cache.get(cacheKey);
     if (cached) return cached;
 
-    const params = new URLSearchParams({
-      url,
-      output: 'json',
-      fl: CDX_FIELDS,
-      filter: '!statuscode:[45]..',
-      collapse: 'digest',
-      sort: 'reverse',
-      limit: String(wayback.maxCdxRows),
-    });
+    const { rows: primaryRows } = await fetchCdx(url, '!statuscode:[45]..', wayback.maxCdxRows);
+    let snapshots = [...primaryRows];
+    const hasRedirectRow = (rows) => rows.some((r) => ['301', '302', '307', '308'].includes(String(r.statuscode)));
 
-    const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
-    let response;
+    // If the newest window was saturated by 200 captures, specifically look for historical 3xx redirects.
+    if (primaryRows.length >= wayback.maxCdxRows && !hasRedirectRow(snapshots)) {
+      const { rows: redirectRows } = await fetchCdx(url, 'statuscode:30[1278]', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
+      snapshots.push(...redirectRows);
+    }
+
+    // If user queried `www.domain.tld` and no archived redirect was found, also check the apex `domain.tld`.
     try {
-      response = await gate(() =>
-        fetcher(`${wayback.cdxEndpoint}?${params}`, {
-          timeoutMs: waybackTimeoutMs,
-          maxBytes: config.maxResponseBytes,
-          headers: { accept: 'application/json', 'user-agent': WAYBACK_USER_AGENT },
-        })
-      );
-    } catch (err) {
-      // CDX might time out or fail; attempt Wayback Availability API as resilient fallback
-      response = null;
-    }
-
-    if (response && (response.status === 429 || response.status === 503)) {
-      throw new LrError(ERROR_CODES.WAYBACK_UNAVAILABLE, 'Wayback Machine is rate limiting us.', {
-        status: 502,
-      });
-    }
-
-    let snapshots = [];
-    if (response && response.status === 200) {
-      try {
-        snapshots = parseCdx(response.body);
-      } catch (error) {
-        throw new LrError(ERROR_CODES.WAYBACK_UNAVAILABLE, 'Wayback CDX returned malformed data.', {
-          status: 502,
-          cause: error,
-        });
+      const parsed = new URL(url);
+      if (/^www\./i.test(parsed.hostname) && !hasRedirectRow(snapshots)) {
+        const apexUrl = new URL(url);
+        apexUrl.hostname = parsed.hostname.replace(/^www\./i, '');
+        const { rows: apexRows } = await fetchCdx(apexUrl.href, '!statuscode:[45]..', wayback.maxCdxRows, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
+        snapshots.push(...apexRows);
+        if (apexRows.length >= wayback.maxCdxRows && !hasRedirectRow(apexRows)) {
+          const { rows: apexRedirects } = await fetchCdx(apexUrl.href, 'statuscode:30[1278]', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
+          snapshots.push(...apexRedirects);
+        }
       }
-    }
+    } catch {}
 
     // If CDX returned no snapshots or failed, query Wayback Availability API
     if (snapshots.length === 0) {

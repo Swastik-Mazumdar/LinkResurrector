@@ -123,8 +123,8 @@ export function createHealthChecker({ fetcher, config, logger }) {
           record.suspect = 'redirect_shell';
         }
 
-        // If canonical, og:url, or meta refresh points off-domain, record it as a migration lead
-        for (const candidateUrl of [record.identity.metaRefresh, record.identity.canonical, record.identity.ogUrl]) {
+        // If metaRefresh, jsRedirect, canonical, or og:url points off-domain, record it as a migration lead
+        for (const candidateUrl of [record.identity.metaRefresh, record.identity.jsRedirect, record.identity.canonical, record.identity.ogUrl]) {
           if (!candidateUrl || record.crossDomainRedirect) continue;
           const candidateHost = hostOf(candidateUrl);
           if (
@@ -133,7 +133,7 @@ export function createHealthChecker({ fetcher, config, logger }) {
             registrableDomain(candidateHost) !== registrableDomain(originalHost)
           ) {
             record.crossDomainRedirect = candidateUrl;
-            if (candidateUrl === record.identity.metaRefresh && !record.suspect) {
+            if ((candidateUrl === record.identity.metaRefresh || candidateUrl === record.identity.jsRedirect) && !record.suspect) {
               record.suspect = 'redirect_shell';
             }
           }
