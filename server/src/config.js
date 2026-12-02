@@ -115,11 +115,8 @@ export const config = {
     },
   },
 
-  /* Public web-mention sources (forums + open web) — official key-free APIs */
+  /* Public web-mention sources — official key-free APIs */
   mentions: {
-    reddit:
-      process.env.LR_REDDIT_ENDPOINT ||
-      'https://www.reddit.com/search.json',
     hackerNews:
       process.env.LR_HN_ENDPOINT ||
       'https://hn.algolia.com/api/v1/search',

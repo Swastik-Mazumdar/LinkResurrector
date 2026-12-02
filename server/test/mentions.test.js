@@ -6,7 +6,6 @@ const config = {
   fetchTimeoutMs: 1000,
   maxResponseBytes: 8192,
   mentions: {
-    reddit: 'https://www.reddit.com/search.json',
     hackerNews: 'https://hn.algolia.com/api/v1/search',
     duckDuckGo: 'https://api.duckduckgo.com/',
   },

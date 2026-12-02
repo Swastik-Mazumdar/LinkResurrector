@@ -4,9 +4,9 @@
  * Asks the places where people talk about sites — forums and the open web —
  * where a moved domain went. Uses OFFICIAL, key-free JSON endpoints only
  * (no scraping, no ToS violations):
- *   - Reddit public search JSON
  *   - Hacker News (Algolia) search API
  *   - DuckDuckGo Instant Answer API
+ *   - GitHub Search API, Wikipedia API & crt.sh
  *
  * Platform hosts themselves are NEVER candidates; only target URLs found in
  * the mention text/results are, and every candidate still has to pass the

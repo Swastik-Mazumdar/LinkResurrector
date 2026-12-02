@@ -40,7 +40,6 @@ const BROWSER_ENGINE_CONFIG = {
     maxCdxRows: 25,
   },
   mentions: {
-    reddit: 'https://www.reddit.com/search.json',
     hackerNews: 'https://hn.algolia.com/api/v1/search',
     duckDuckGo: 'https://api.duckduckgo.com/',
   },
