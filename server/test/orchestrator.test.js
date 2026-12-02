@@ -94,7 +94,7 @@ function buildEngine({ health, waybackData, search, mentions }) {
     async search(query) {
       return { results: mentions?.resultsByQuery?.[query] ?? [], providers: ['reddit'] };
     },
-    buildQueries: () => mentions?.queries ?? [],
+    buildQueries: (identity, url) => (typeof mentions?.queries === 'function' ? mentions.queries(identity, url) : (mentions?.queries ?? [])),
   };
 
   const progressEvents = [];
@@ -823,4 +823,48 @@ test('extracts archived 302 redirect target even when Wayback hopped off-archive
   assert.equal(out.finalResult?.url, 'https://hianime-live.example/');
   assert.equal(out.finalResult?.verified, true);
   void engine;
+});
+
+test('ranks multi-provider mention hops ahead of blog noise and recurses through dead intermediate hops', async () => {
+  const engine = buildEngine({
+    health: {
+      'https://zoro-rank.example/': dead(),
+      'https://aniwatch-rank.example/': dead(),
+      'https://hianime-rank.example/': live(siteIdentity('HiAnime', 'Watch anime.')),
+    },
+    waybackData: {
+      'https://aniwatch-rank.example/': {
+        snapshots: [{
+          timestamp: '20240201',
+          statuscode: '301',
+          finalUrl: 'https://web.archive.org/web/20240201id_/https://hianime-rank.example/',
+          html: '',
+        }],
+      },
+    },
+    mentions: {
+      queries: (_id, url) => (String(url).includes('zoro-rank.example') ? ['q-zoro'] : []),
+      resultsByQuery: {
+        'q-zoro': [
+          { url: 'https://blog1.example/2023/07/01/long-article-slug-about-anime/', provider: 'hacker-news', title: 'News 1', snippet: 'article' },
+          { url: 'https://blog2.example/2023/07/02/another-long-article-slug/', provider: 'hacker-news', title: 'News 2', snippet: 'article' },
+          { url: 'https://blog3.example/2023/07/03/third-long-article-slug/', provider: 'hacker-news', title: 'News 3', snippet: 'article' },
+          { url: 'https://blog4.example/2023/07/04/fourth-long-article-slug/', provider: 'hacker-news', title: 'News 4', snippet: 'article' },
+          { url: 'https://blog5.example/2023/07/05/fifth-long-article-slug/', provider: 'hacker-news', title: 'News 5', snippet: 'article' },
+          { url: 'https://blog6.example/2023/07/06/sixth-long-article-slug/', provider: 'hacker-news', title: 'News 6', snippet: 'article' },
+          { url: 'https://blog7.example/2023/07/07/seventh-long-article-slug/', provider: 'hacker-news', title: 'News 7', snippet: 'article' },
+          { url: 'https://aniwatch-rank.example/', provider: 'github', title: 'repo', snippet: 'zoro moved to aniwatch-rank.example' },
+          { url: 'https://aniwatch-rank.example/', provider: 'wikipedia', title: 'Zoro.to', snippet: 'rebranded to aniwatch-rank.example' },
+        ],
+      },
+    },
+  });
+
+  const result = await engine.investigate('https://zoro-rank.example/');
+  assert.equal(result.finalResult?.url, 'https://hianime-rank.example/');
+  assert.equal(result.finalResult?.verified, true);
+  assert.deepEqual(
+    result.migrationChain.map((n) => n.url),
+    ['https://zoro-rank.example/', 'https://aniwatch-rank.example/', 'https://hianime-rank.example/']
+  );
 });

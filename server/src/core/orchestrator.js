@@ -395,6 +395,7 @@ export function createOrchestrator(deps) {
               addCandidate(candidates, {
                 url: item.url,
                 source: 'web_mention',
+                provider: item.provider,
                 context: `${item.provider} mention: ${item.snippet ?? item.title ?? ''}`,
               });
               evidenceForCurrent.push({
@@ -466,8 +467,8 @@ export function createOrchestrator(deps) {
       if (candidates.size === 0) break;
 
       const verified = [];
-      const historicalHops = []; // strong structural evidence but currently unreachable
-      const candidatesToCheck = [...candidates.values()].slice(0, config.maxCandidatesPerGeneration);
+      const historicalHops = []; // strong structural or multi-source evidence, currently unreachable
+      const candidatesToCheck = rankCandidates([...candidates.values()], config.maxCandidatesPerGeneration);
       const activeCandidates = [];
       for (const candidate of candidatesToCheck) {
         if (Date.now() - startedAt > config.timeBudgetMs) {
@@ -515,6 +516,10 @@ export function createOrchestrator(deps) {
         });
 
         const isStructural = ['verified_redirect', 'official_migration_announcement', 'canonical_url', 'meta_refresh'].includes(candidate.source);
+        const isCorroboratedMention =
+          candidate.source === 'web_mention' &&
+          (candidate.providers?.size ?? 0) >= 2 &&
+          !verification.suspect;
         const unreachable = !verification.accessible;
 
         candidatesLedger.push({
@@ -525,13 +530,13 @@ export function createOrchestrator(deps) {
             ? 'verified'
             : scoring.score >= config.minConfidenceToRecurse
               ? 'plausible'
-              : (isStructural && unreachable ? 'historical_hop' : 'rejected'),
+              : ((isStructural || isCorroboratedMention) && unreachable ? 'historical_hop' : 'rejected'),
           score: scoring.score,
           evidence: scoring.breakdown,
           titleHint: verification.identity?.title ?? options.titleHint ?? null,
           reason:
             verification.contradictionReason ??
-            (scoring.accepted ? 'evidence accepted' : (isStructural && unreachable ? 'structural evidence names this host; currently unreachable but worth investigating historically' : 'insufficient or contradictory evidence')),
+            (scoring.accepted ? 'evidence accepted' : ((isStructural || isCorroboratedMention) && unreachable ? 'corroborated evidence names this host; currently unreachable but worth investigating historically' : 'insufficient or contradictory evidence')),
         });
 
         if (
@@ -544,9 +549,10 @@ export function createOrchestrator(deps) {
 
         if (!unreachable && !verification.contradicted && scoring.score >= config.minConfidenceToRecurse) {
           verified.push({ candidate, verification, scoring });
-        } else if (unreachable && isStructural) {
-          // The predecessor explicitly named this host as its successor.
-          // Even if it's dead now, its own archive may reveal the next hop.
+        } else if (unreachable && (isStructural || isCorroboratedMention)) {
+          // The predecessor explicitly named this host (or >=2 independent public
+          // sources agreed on it, e.g. GitHub + Wikipedia). Even if dead now,
+          // its own archive/mentions may reveal the next hop.
           historicalHops.push({ candidate, verification, scoring });
         }
       }
@@ -890,14 +896,45 @@ function addCandidate(map, candidate) {
   const key = registrableDomain(hostOf(candidate.url));
   const existing = map.get(key);
   if (!existing) {
-    map.set(key, candidate);
+    const providers = new Set();
+    if (candidate.provider) providers.add(candidate.provider);
+    map.set(key, { ...candidate, providers });
     return;
   }
+  const providers = new Set(existing.providers ?? []);
+  if (candidate.provider) providers.add(candidate.provider);
   // Prefer the strongest source for an already-known registrable domain.
   const priority = ['verified_redirect', 'official_migration_announcement', 'canonical_url', 'meta_refresh', 'search_result', 'web_mention', 'external_reference'];
   if (priority.indexOf(candidate.source) < priority.indexOf(existing.source)) {
-    map.set(key, { ...existing, ...candidate });
+    map.set(key, { ...existing, ...candidate, providers });
+  } else {
+    existing.providers = providers;
   }
+}
+
+function rankCandidates(list, limit) {
+  const sourceScore = {
+    verified_redirect: 100,
+    official_migration_announcement: 90,
+    meta_refresh: 80,
+    canonical_url: 75,
+    search_result: 60,
+    web_mention: 40,
+    external_reference: 20,
+  };
+  const scoreOf = (c) => {
+    let s = sourceScore[c.source] ?? 10;
+    const providerCount = c.providers?.size ?? 0;
+    s += providerCount * 25;
+    if (c.providers?.has('wikipedia')) s += 15;
+    try {
+      const p = new URL(c.url).pathname || '/';
+      if (p === '/' || p.length <= 2) s += 12;
+      else if (p.length > 24) s -= 12;
+    } catch {}
+    return s;
+  };
+  return [...list].sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, limit);
 }
 
 /** Latest snapshots + earliest one snapshot are the most migration-relevant. */

@@ -167,7 +167,7 @@ export function createMentionsProvider({ fetcher, config }) {
     {
       name: 'github',
       async search(query) {
-        const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=5`;
+        const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=8`;
         const response = await gate(() =>
           fetcher(url, {
             timeoutMs: config.fetchTimeoutMs,
@@ -229,13 +229,13 @@ export function createMentionsProvider({ fetcher, config }) {
             );
             if (exRes.status === 200) {
               const exJson = JSON.parse(String(exRes.body ?? '{}'));
-              extractText = String(exJson?.query?.pages?.[String(items[0].pageid)]?.extract ?? '').slice(0, 2000);
+              extractText = String(exJson?.query?.pages?.[String(items[0].pageid)]?.extract ?? '').slice(0, 3500);
             }
           } catch {}
         }
         return items.map((item, idx) => ({
           title: String(item.title ?? ''),
-          text: `${item.title ?? ''} ${String(item.snippet ?? '').replace(/<[^>]+>/g, ' ')} ${idx === 0 ? extractText : ''}`.slice(0, 2000),
+          text: `${item.title ?? ''} ${String(item.snippet ?? '').replace(/<[^>]+>/g, ' ')} ${idx === 0 ? extractText : ''}`.slice(0, 3800),
           url: '',
           provider: 'wikipedia',
         }));
