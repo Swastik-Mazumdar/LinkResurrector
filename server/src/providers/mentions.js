@@ -195,7 +195,12 @@ export function createMentionsProvider({ fetcher, config }) {
     {
       name: 'wikipedia',
       async search(query) {
-        const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=1&srlimit=5`;
+        const cleanQuery = String(query || '')
+          .replace(/\b(?:new (?:website|domain|site)|OR|moved to|rebranded)\b/gi, ' ')
+          .replace(/"+/g, '')
+          .replace(/\s+/g, ' ')
+          .trim() || String(query || '');
+        const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&utf8=1&srlimit=5`;
         const response = await gate(() =>
           fetcher(url, {
             timeoutMs: config.fetchTimeoutMs,
@@ -210,14 +215,30 @@ export function createMentionsProvider({ fetcher, config }) {
           throw new LrError(ERROR_CODES.INTERNAL_SERVER_ERROR, `Wikipedia lookup failed (HTTP ${response.status}).`);
         }
         const data = JSON.parse(String(response.body ?? '{}'));
-        return (data?.query?.search ?? [])
-          .filter(Boolean)
-          .map((item) => ({
-            title: String(item.title ?? ''),
-            text: `${item.title ?? ''} ${String(item.snippet ?? '').replace(/<[^>]+>/g, ' ')}`.slice(0, 1200),
-            url: '',
-            provider: 'wikipedia',
-          }));
+        const items = (data?.query?.search ?? []).filter(Boolean);
+        let extractText = '';
+        if (items.length > 0 && items[0]?.pageid) {
+          try {
+            const exUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&pageids=${encodeURIComponent(String(items[0].pageid))}&format=json`;
+            const exRes = await gate(() =>
+              fetcher(exUrl, {
+                timeoutMs: config.fetchTimeoutMs,
+                maxBytes: config.maxResponseBytes,
+                headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+              })
+            );
+            if (exRes.status === 200) {
+              const exJson = JSON.parse(String(exRes.body ?? '{}'));
+              extractText = String(exJson?.query?.pages?.[String(items[0].pageid)]?.extract ?? '').slice(0, 2000);
+            }
+          } catch {}
+        }
+        return items.map((item, idx) => ({
+          title: String(item.title ?? ''),
+          text: `${item.title ?? ''} ${String(item.snippet ?? '').replace(/<[^>]+>/g, ' ')} ${idx === 0 ? extractText : ''}`.slice(0, 2000),
+          url: '',
+          provider: 'wikipedia',
+        }));
       },
     },
   ];
@@ -281,11 +302,11 @@ export function createMentionsProvider({ fetcher, config }) {
         queries.push(`"${title}" new website`);
         queries.push(`"${title}" moved to`);
       }
+      if (host && queries.length < 3) {
+        queries.push(host);
+      }
       if (brand && brand.length >= 3 && brand.toLowerCase() !== title.toLowerCase()) {
         queries.push(`${brand} new domain OR moved to`);
-      }
-      if (host && queries.length < 3) {
-        queries.push(`"${host}" new site OR rebranded`);
       }
       return queries.slice(0, 3);
     },

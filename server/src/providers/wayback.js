@@ -97,7 +97,7 @@ export function createWaybackClient({ fetcher, config, logger }) {
 
     // If the newest window was saturated by 200 captures, specifically look for historical 3xx redirects.
     if (primaryRows.length >= wayback.maxCdxRows && !hasRedirectRow(snapshots)) {
-      const { rows: redirectRows } = await fetchCdx(url, 'statuscode:30[1278]', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
+      const { rows: redirectRows } = await fetchCdx(url, 'statuscode:301|302|307|308', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
       snapshots.push(...redirectRows);
     }
 
@@ -110,7 +110,7 @@ export function createWaybackClient({ fetcher, config, logger }) {
         const { rows: apexRows } = await fetchCdx(apexUrl.href, '!statuscode:[45]..', wayback.maxCdxRows, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
         snapshots.push(...apexRows);
         if (apexRows.length >= wayback.maxCdxRows && !hasRedirectRow(apexRows)) {
-          const { rows: apexRedirects } = await fetchCdx(apexUrl.href, 'statuscode:30[1278]', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
+          const { rows: apexRedirects } = await fetchCdx(apexUrl.href, 'statuscode:301|302|307|308', 15, { throwOnMalformed: false }).catch(() => ({ rows: [] }));
           snapshots.push(...apexRedirects);
         }
       }
@@ -200,13 +200,19 @@ function parseCdx(bodyText) {
   });
 }
 
-/** Earliest + evenly spaced middle + latest, digest-deduped. */
+/** Earliest + redirects + evenly spaced middle + latest, digest-deduped. */
 function selectSpreads(rows, max) {
   if (rows.length <= max) return rows;
   const ordered = [...rows].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
   const seen = new Set();
   const picked = [];
-  const indices = new Set();
+  const redirectIndices = new Set();
+  ordered.forEach((row, idx) => {
+    if (['301', '302', '307', '308'].includes(String(row.statuscode))) {
+      redirectIndices.add(idx);
+    }
+  });
+  const indices = new Set(redirectIndices);
   indices.add(0);
   indices.add(ordered.length - 1);
   if (ordered.length > 2) indices.add(ordered.length - 2);
