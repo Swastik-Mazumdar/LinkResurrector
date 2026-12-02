@@ -584,6 +584,46 @@ export function createOrchestrator(deps) {
       generation += 1;
     }
 
+    // If a multi-generation lineage was established through historical structural evidence
+    // (e.g. zoro.to -> aniwatch.to -> hianime.to) and no live successor verified,
+    // surface the last known URL before shutdown when the terminal hop itself died.
+    const terminalNode = migrationChain[migrationChain.length - 1];
+    if (
+      migrationChain.length > 1 &&
+      terminalNode &&
+      terminalNode.url !== originalUrl &&
+      terminalNode.suspect !== 'parked_domain' &&
+      terminalNode.status === 'dead'
+    ) {
+      terminalNode.status = 'last_known_successor';
+      warnings.push(
+        `Migration chain followed to ${terminalNode.url}, which is now inactive (site permanently shut down after this address).`
+      );
+      return finish(
+        'no_successor',
+        {
+          url: terminalNode.url,
+          verified: false,
+          isLastKnownUrl: true,
+          isPermanentlyDead: true,
+          confidenceScore: Math.max(bestPartial?.score ?? 0, terminalNode.confidenceScore ?? 0, 70),
+          pageRecovered: false,
+          recoveredPageUrl: null,
+          reason: 'LAST_KNOWN_URL_BEFORE_SHUTDOWN',
+          message: `Last known address before permanent shutdown: ${terminalNode.url}`,
+          breakdown: bestPartial?.evidence?.length ? bestPartial.evidence : [
+            {
+              type: 'historical_migration_chain',
+              weight: 70,
+              detail: `Lineage tracked across ${migrationChain.length - 1} migration(s) to ${terminalNode.url}`,
+            },
+          ],
+        },
+        globalEvidence,
+        warnings
+      );
+    }
+
     // ---- No live successor chain completed -------------------------------
     if (bestPartial && bestPartial.score >= config.minConfidenceToRecurse) {
       const status = bestPartial.score >= config.minConfidenceVerified ? 'partial' : 'no_successor';
@@ -601,42 +641,6 @@ export function createOrchestrator(deps) {
         globalEvidence,
         warnings
       );
-    }
-
-    // If a multi-generation lineage was established through historical structural evidence
-    // (e.g. zoro.to -> aniwatch.to -> hianime.to) but the final successor is currently dead/unreachable,
-    // surface the last known URL before shutdown so users can see the complete path and the final address.
-    if (migrationChain.length > 1) {
-      const lastNode = migrationChain[migrationChain.length - 1];
-      if (lastNode && lastNode.url !== originalUrl && lastNode.suspect !== 'parked_domain') {
-        lastNode.status = 'last_known_successor';
-        warnings.push(
-          `Migration chain followed to ${lastNode.url}, which is now inactive (site permanently shut down after this address).`
-        );
-        return finish(
-          'no_successor',
-          {
-            url: lastNode.url,
-            verified: false,
-            isLastKnownUrl: true,
-            isPermanentlyDead: true,
-            confidenceScore: Math.max(bestPartial?.score ?? 0, lastNode.confidenceScore ?? 0, 70),
-            pageRecovered: false,
-            recoveredPageUrl: null,
-            reason: 'LAST_KNOWN_URL_BEFORE_SHUTDOWN',
-            message: `Last known address before permanent shutdown: ${lastNode.url}`,
-            breakdown: bestPartial?.evidence?.length ? bestPartial.evidence : [
-              {
-                type: 'historical_migration_chain',
-                weight: 70,
-                detail: `Lineage tracked across ${migrationChain.length - 1} migration(s) to ${lastNode.url}`,
-              },
-            ],
-          },
-          globalEvidence,
-          warnings
-        );
-      }
     }
 
     // The saved URL still sends visitors somewhere, even if that destination

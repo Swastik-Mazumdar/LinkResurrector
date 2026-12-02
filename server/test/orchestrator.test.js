@@ -68,12 +68,12 @@ function buildEngine({ health, waybackData, search, mentions }) {
       const entry = waybackData?.[String(url)];
       if (!entry) return { available: false, snapshots: [], reason: ERROR_CODES.NO_ARCHIVED_SNAPSHOTS };
       if (entry.unavailable) throw new LrError(ERROR_CODES.WAYBACK_UNAVAILABLE, 'rate limited');
-      return { available: entry.snapshots.length > 0, snapshots: entry.snapshots.map((s) => ({ timestamp: s.timestamp, original: s.original ?? String(url), statuscode: '200', mimetype: 'text/html', digest: `d${s.timestamp}`, length: '100' })) };
+      return { available: entry.snapshots.length > 0, snapshots: entry.snapshots.map((s) => ({ timestamp: s.timestamp, original: s.original ?? String(url), statuscode: s.statuscode ?? '200', mimetype: 'text/html', digest: `d${s.timestamp}`, length: '100' })) };
     },
     fetchSnapshotContent: async (snapshot) => {
       const entry = waybackData[String(snapshot.original)];
       const snap = entry?.snapshots.find((s) => s.timestamp === snapshot.timestamp);
-      return { status: 200, headers: { 'content-type': 'text/html' }, body: snap?.html ?? '', contentType: 'text/html', chain: [], finalUrl: snapshot.original, elapsedMs: 1 };
+      return { status: 200, headers: { 'content-type': 'text/html' }, body: snap?.html ?? '', contentType: 'text/html', chain: [], finalUrl: snap?.finalUrl ?? snapshot.original, elapsedMs: 1 };
     },
     playbackUrl: (snapshot) => snapshot ? `https://web.archive.org/web/${snapshot.timestamp}/${snapshot.original}` : null,
   };
@@ -672,4 +672,81 @@ test('website migrated AFTER its last Wayback capture: redirect beats stale arch
   const result = await engine.investigate('https://latemove.example/');
   assert.equal(result.finalResult?.url, 'https://late-successor.example/');
   assert.equal(result.finalResult?.verified, true);
+});
+
+test('key-free multi-hop rebrand with name change chains through archived redirects to live successor', async () => {
+  const engine = buildEngine({
+    health: {
+      'https://zoro-old.example/': dead(),
+      'https://aniwatch-mid.example/': dead(),
+      'https://hianime-new.example/': live(siteIdentity('HiAnime Portal', 'Stream anime episodes online.')),
+    },
+    waybackData: {
+      'https://zoro-old.example/': {
+        snapshots: [
+          {
+            timestamp: '20230601',
+            html: siteIdentity('Zoro Stream', 'Original Zoro catalog.'),
+          },
+          {
+            timestamp: '20230701',
+            statuscode: '301',
+            finalUrl: 'https://web.archive.org/web/20230701id_/https://aniwatch-mid.example/',
+            html: '',
+          },
+        ],
+      },
+      'https://aniwatch-mid.example/': {
+        snapshots: [
+          {
+            timestamp: '20240201',
+            statuscode: '302',
+            finalUrl: 'https://web.archive.org/web/20240201id_/https://hianime-new.example/',
+            html: '',
+          },
+        ],
+      },
+    },
+  });
+
+  const result = await engine.investigate('https://zoro-old.example/');
+  assert.equal(result.status, 'completed');
+  assert.equal(result.finalResult?.url, 'https://hianime-new.example/');
+  assert.equal(result.finalResult?.verified, true);
+  assert.deepEqual(
+    result.migrationChain.map((n) => n.url),
+    ['https://zoro-old.example/', 'https://aniwatch-mid.example/', 'https://hianime-new.example/']
+  );
+});
+
+test('key-free multi-hop rebrand where terminal site also shut down surfaces last known URL', async () => {
+  const engine = buildEngine({
+    health: {
+      'https://zoro-old.example/': dead(),
+      'https://aniwatch-mid.example/': dead(),
+      'https://hianime-dead.example/': dead(),
+    },
+    waybackData: {
+      'https://zoro-old.example/': {
+        snapshots: [{
+          timestamp: '20230701',
+          statuscode: '301',
+          finalUrl: 'https://web.archive.org/web/20230701id_/https://aniwatch-mid.example/',
+          html: '',
+        }],
+      },
+      'https://aniwatch-mid.example/': {
+        snapshots: [{
+          timestamp: '20240201',
+          statuscode: '302',
+          finalUrl: 'https://web.archive.org/web/20240201id_/https://hianime-dead.example/',
+          html: '',
+        }],
+      },
+    },
+  });
+
+  const result = await engine.investigate('https://zoro-old.example/');
+  assert.equal(result.finalResult?.url, 'https://hianime-dead.example/');
+  assert.equal(result.finalResult?.isLastKnownUrl, true);
 });

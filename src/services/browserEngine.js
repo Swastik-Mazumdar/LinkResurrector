@@ -28,7 +28,7 @@ const BROWSER_ENGINE_CONFIG = {
   maxAlternativeBranches: 3,
   maxSnapshotsAnalyzed: 3,
   fetchTimeoutMs: 7_000,
-  maxResponseBytes: 512 * 1024,
+  maxResponseBytes: 2 * 1024 * 1024,
   maxRedirects: 5,
   minConfidenceToRecurse: 60,
   minConfidenceVerified: 80,

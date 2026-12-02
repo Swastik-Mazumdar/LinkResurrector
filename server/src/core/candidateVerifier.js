@@ -137,6 +137,7 @@ export function createCandidateVerifier({ checkUrl, logger }) {
       verification.contradicted = true;
       verification.contradictionReason = `candidate restricts bots (${health.reason}) — cannot verify identity`;
     } else if (
+      !['verified_redirect', 'official_migration_announcement', 'canonical_url', 'meta_refresh'].includes(candidate.source) &&
       originalIdentity?.title &&
       health.identity?.title &&
       verification.similarities.title < 0.15 &&

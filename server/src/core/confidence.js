@@ -16,7 +16,7 @@ import { hostOf } from '../util/url.js';
 
 const WEIGHTS = {
   verified_redirect: 60,
-  official_migration_announcement: 35,
+  official_migration_announcement: 45,
   canonical_url: 18,
   meta_refresh: 20,
   title_similarity: 30,
@@ -151,9 +151,14 @@ export function createConfidenceEngine({ config, logger }) {
       scoreValue = Math.min(scoreValue, 55);
     }
 
+    const verifiedRedirectItem = byType.get('verified_redirect');
+    const isArchivedRedirect = Boolean(
+      verifiedRedirectItem?.detail && /^Wayback snapshot/i.test(verifiedRedirectItem.detail)
+    );
     const redirectOnly =
       structural.length === 1 &&
       structural[0] === 'verified_redirect' &&
+      !isArchivedRedirect &&
       !byType.has('search_result') &&
       !byType.has('web_mention') &&
       !byType.has('external_reference');
