@@ -138,13 +138,13 @@ Implemented transparently in [`server/src/core/confidence.js`](server/src/core/c
 ## 7. Testing & Verification Report
 
 ```text
-Total Automated Tests: 133 tests (2 suites)
-Passing:               133 / 133 (100% pass rate)
+Total Automated Tests: 137 tests (2 suites)
+Passing:               137 / 137 (100% pass rate)
 Failing:               0
 ```
 
-- **Frontend, Packaging & Extension Security (`npm test` — 13/13 Passed):** Built-in engine & manual `302` SSRF redirect blocking, `WALLPAPER-XSS-03` media magic-byte pentest, `Cr24` v3 CRX3 verification, `safeHref` XSS defense, auto-categorization, crash self-healing.
-- **Engine, Orchestration & Daemon Security (`npm run test:engine` — 120/120 Passed):** `DAEMON-HOST-GUARD`, `UNIVERSAL REDIRECT GUARD` (opaque ad paths, blank titles, `redirect_shell`), `soft_404`, off-domain `canonical`, `stripUrlForPublicApi`, `stripTrackingParams`, `crt.sh` filtering, multi-generation recursion, Wayback CDX, `safeFetch` SSRF & DNS rebinding.
+- **Frontend, Packaging & Extension Security (`npm test` — 13/13 Passed):** Built-in engine, MV3 `webRequest` hop-by-hop `30x` resolution & pre-fetch SSRF redirect blocking, partial redirect preservation, `WALLPAPER-XSS-03` media magic-byte pentest, `Cr24` v3 CRX3 verification, `safeHref` XSS defense, auto-categorization, crash self-healing.
+- **Engine, Orchestration & Daemon Security (`npm run test:engine` — 124/124 Passed):** `DAEMON-HOST-GUARD`, `UNIVERSAL REDIRECT GUARD` (opaque ad paths, blank titles, `redirect_shell`), `soft_404`, off-domain `canonical`, `stripUrlForPublicApi`, `stripTrackingParams`, `crt.sh` filtering, multi-generation recursion, key-free rebrand chaining, Wayback CDX, `safeFetch` SSRF & DNS rebinding.
 
 ---
 
@@ -183,6 +183,7 @@ LinkResurrector/
 ## 10. Privacy & Disclaimer
 
 - **Local-only execution with zero telemetry:** LinkResurrector runs entirely on your device. It has no central backend and collects or transmits zero telemetry, analytics, or browsing history to the author.
+- **Scoped extension permissions:** Non-blocking MV3 `webRequest` (`onHeadersReceived`) is strictly filtered to requests initiated by LinkResurrector itself (`tabId === -1` or the extension origin) so HTTP `301`/`302`/`307`/`308` `Location` headers can be SSRF-validated hop-by-hop — it never inspects or modifies normal browsing tabs.
 - **Sanitized public API queries:** When recovering a link, sanitized queries (with query strings, fragments, and embedded credentials stripped) are sent directly from your device to public APIs (Wayback Machine, Hacker News Algolia, DuckDuckGo Instant Answer, GitHub, Wikipedia, and `crt.sh`).
 - **Heuristic verdict, not a security guarantee:** A `verified_successor` (`>= 80/100`) result is an automated heuristic match based on redirects, archived evidence, and page similarity — not a guarantee of domain ownership, safety, or security.
 - **User & operator responsibility:** LinkResurrector is provided for personal, archival, and educational use under the [MIT License](LICENSE). Operators and users are responsible for complying with applicable laws and the Terms of Service and rate limits of any third-party APIs or target websites.

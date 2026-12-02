@@ -265,8 +265,18 @@ export function createOrchestrator(deps) {
         try {
           archived = await wayback.fetchSnapshotContent(snapshot);
         } catch (error) {
-          logger?.debug?.('snapshot fetch failed', { url: snapshot.original, code: error.code ?? error.message });
-          continue;
+          if (error?.details?.chain?.length || error?.details?.partialFinalUrl) {
+            archived = {
+              status: 302,
+              headers: {},
+              body: '',
+              chain: error.details.chain ?? [],
+              finalUrl: error.details.partialFinalUrl ?? null,
+            };
+          } else {
+            logger?.debug?.('snapshot fetch failed', { url: snapshot.original, code: error.code ?? error.message });
+            continue;
+          }
         }
         if (!archived) continue;
 
@@ -915,21 +925,26 @@ function pickSnapshotTargets(snapshots) {
 /** Extracts original redirected URL from a Wayback playback / snapshot response. */
 function extractArchivedRedirect(archived) {
   if (!archived) return null;
-  const urlsToCheck = [];
-  if (archived.finalUrl) urlsToCheck.push(archived.finalUrl);
+  const destinations = [];
+  if (archived.finalUrl) destinations.push(archived.finalUrl);
   if (Array.isArray(archived.chain)) {
-    for (const hop of archived.chain) {
-      if (hop.location) urlsToCheck.push(hop.location);
-      if (hop.url) urlsToCheck.push(hop.url);
+    for (let i = archived.chain.length - 1; i >= 0; i -= 1) {
+      if (archived.chain[i]?.location) destinations.push(archived.chain[i].location);
     }
   }
-  for (const u of urlsToCheck) {
-    const match = String(u).match(/^https?:\/\/web\.archive\.org\/web\/\d+(?:[a-z_]+)?\/(https?:\/\/.+)$/i);
+  for (const dest of destinations) {
+    const match = String(dest).match(/^https?:\/\/web\.archive\.org\/web\/\d+(?:[a-z_]+)?\/(https?:\/\/.+)$/i);
     if (match) {
       try {
         return new URL(match[1]).href;
       } catch {}
     }
+    try {
+      const parsed = new URL(String(dest));
+      if (!/(?:^|\.)archive\.org$/i.test(parsed.hostname)) {
+        return parsed.href;
+      }
+    } catch {}
   }
   return null;
 }

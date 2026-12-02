@@ -6,6 +6,68 @@ const ALARM_NAME = 'lr-health-check';
 // 1 month (30 days) in minutes to avoid background rate-limit / IP-ban risk;
 // users can still run manual "Check Now" anytime.
 const CHECK_INTERVAL_MINUTES = 30 * 24 * 60; // 43,200 minutes
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const REDIRECT_TTL_MS = 30_000;
+const recentRedirects = new Map();
+
+function recordRedirect(rawUrl, statusCode, location) {
+  if (!rawUrl || !location) return;
+  const now = Date.now();
+  for (const [k, v] of recentRedirects) {
+    if (now - v.ts > REDIRECT_TTL_MS || recentRedirects.size > 200) {
+      recentRedirects.delete(k);
+    }
+  }
+  const entry = { statusCode, location, ts: now };
+  recentRedirects.set(rawUrl, entry);
+  try {
+    recentRedirects.set(new URL(rawUrl).href, entry);
+  } catch {}
+}
+
+function consumeRedirect(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return null;
+  let key = rawUrl;
+  let entry = recentRedirects.get(key);
+  if (!entry) {
+    try {
+      key = new URL(rawUrl).href;
+      entry = recentRedirects.get(key);
+    } catch {}
+  }
+  if (!entry) return null;
+  recentRedirects.delete(rawUrl);
+  recentRedirects.delete(key);
+  if (Date.now() - entry.ts > REDIRECT_TTL_MS) return null;
+  return { statusCode: entry.statusCode, location: entry.location };
+}
+
+globalThis.__lrConsumeRedirect = consumeRedirect;
+
+// Observational MV3 webRequest listener scoped strictly to LinkResurrector's own
+// requests so chrome.fetch(..., { redirect: 'manual' }) can resolve 30x Location
+// headers hop-by-hop with SSRF validation instead of opaque status 0.
+if (typeof chrome !== 'undefined' && chrome.webRequest?.onHeadersReceived) {
+  const extOrigin = chrome.runtime.getURL('').replace(/\/$/, '');
+  chrome.webRequest.onHeadersReceived.addListener(
+    (details) => {
+      if (!REDIRECT_STATUSES.has(details.statusCode)) return;
+      const isOwnRequest =
+        details.tabId === -1 ||
+        details.initiator === extOrigin ||
+        String(details.documentUrl || '').startsWith(extOrigin);
+      if (!isOwnRequest) return;
+      const locHeader = details.responseHeaders?.find(
+        (h) => h.name && h.name.toLowerCase() === 'location'
+      );
+      if (locHeader?.value) {
+        recordRedirect(details.url, details.statusCode, locHeader.value);
+      }
+    },
+    { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'other'] },
+    ['responseHeaders']
+  );
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
@@ -27,6 +89,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id && sender.id !== chrome.runtime.id) return false;
   if (!message || typeof message !== 'object') return false;
 
+  if (message.type === 'LR_GET_REDIRECT') {
+    const entry = consumeRedirect(message.url);
+    sendResponse(entry ? { ok: true, ...entry } : { ok: false });
+    return false;
+  }
   if (message.type === 'LR_GET_STATUS') {
     sendResponse({ ok: true, engine: 'ready', mode: 'native-messaging' });
     return false;

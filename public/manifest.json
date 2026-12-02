@@ -23,6 +23,6 @@
     "page": "dashboard.html",
     "open_in_tab": true
   },
-  "permissions": ["storage", "alarms", "activeTab", "nativeMessaging"],
+  "permissions": ["storage", "alarms", "activeTab", "nativeMessaging", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"]
 }

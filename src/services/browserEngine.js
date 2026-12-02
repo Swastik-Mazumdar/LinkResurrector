@@ -66,6 +66,31 @@ function assertBrowserHostSafe(parsedUrl, allowPrivate = false) {
   }
 }
 
+async function lookupCapturedRedirect(url, options) {
+  if (typeof options?._captureRedirect === 'function') {
+    const cap = await options._captureRedirect(url);
+    return cap?.location ? cap : null;
+  }
+  if (typeof globalThis.__lrConsumeRedirect === 'function') {
+    const local = globalThis.__lrConsumeRedirect(url);
+    if (local?.location) return local;
+  }
+  if (typeof chrome !== 'undefined' && chrome?.runtime?.id && chrome.runtime?.sendMessage) {
+    try {
+      const res = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'LR_GET_REDIRECT', url }, (reply) => {
+          if (chrome.runtime?.lastError) resolve(null);
+          else resolve(reply);
+        });
+      });
+      if (res?.ok && res?.location) {
+        return { statusCode: res.statusCode, location: res.location };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export function createBrowserFetcher(defaults = {}) {
   return async function browserFetch(rawUrl, options = {}) {
     const timeoutMs = options.timeoutMs ?? defaults.timeoutMs ?? 10_000;
@@ -113,19 +138,32 @@ export function createBrowserFetcher(defaults = {}) {
       } catch (error) {
         clearTimeout(timer);
         if (error instanceof LrError) throw error;
+        const details = chain.length > 0 ? { chain, partialFinalUrl: current.href } : undefined;
         if (controller.signal.aborted) {
-          throw new LrError(ERROR_CODES.CONNECTION_TIMEOUT, `Timed out after ${timeoutMs}ms`);
+          throw new LrError(ERROR_CODES.CONNECTION_TIMEOUT, `Timed out after ${timeoutMs}ms`, { details });
         }
-        throw new LrError(ERROR_CODES.CONNECTION_REFUSED, String(error?.message || 'Network request failed.'));
+        throw new LrError(ERROR_CODES.CONNECTION_REFUSED, String(error?.message || 'Network request failed.'), { details });
       }
       clearTimeout(timer);
 
       if (response.type === 'opaqueredirect') {
-        // Chrome's Fetch API hides 3xx Location headers in 'manual' mode and returns
-        // an opaque redirect (status 0) even for normal public redirects like
-        // youtube.com -> www.youtube.com or meet.google.com -> accounts/workspace.
-        // Re-fetch with 'follow' (still credentials: 'omit' and no-referrer) and
-        // SSRF-validate the resulting final URL before reading the body.
+        // First check Chrome MV3 webRequest observational capture so we follow
+        // 3xx redirects hop-by-hop with true pre-fetch SSRF validation and keep
+        // partial chains even if a downstream hop is dead.
+        const captured = await lookupCapturedRedirect(current.href, options);
+        if (captured?.location) {
+          const nextUrl = parseAndValidateUrl(new URL(captured.location, current.href).href);
+          assertBrowserHostSafe(nextUrl, allowPrivate);
+          chain.push({ url: current.href, status: captured.statusCode || 302, location: nextUrl.href });
+          if (hop === maxRedirects) {
+            throw new LrError(ERROR_CODES.TOO_MANY_REDIRECTS, `Too many redirects (>${maxRedirects}).`, { details: { chain } });
+          }
+          current = nextUrl;
+          continue;
+        }
+
+        // Fallback outside webRequest contexts: re-fetch with 'follow' (still
+        // credentials: 'omit' and no-referrer) and SSRF-validate response.url.
         const followController = new AbortController();
         const followTimer = setTimeout(() => followController.abort('timeout'), timeoutMs);
         try {

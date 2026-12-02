@@ -76,6 +76,7 @@ export function createHealthChecker({ fetcher, config, logger }) {
         maxBytes: config.maxResponseBytes,
         truncateOnOverflow: true,
         maxRedirects: config.maxRedirects,
+        headers: { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
       });
 
       record.httpStatus = response.status;
@@ -164,7 +165,17 @@ export function createHealthChecker({ fetcher, config, logger }) {
     } catch (error) {
       const lrError = isLrErrorLike(error) ? error : mapNetworkError(error);
       record.reason = lrError.code;
-      if (lrError.details?.chain) record.redirectChain = lrError.details.chain;
+      if (lrError.details?.chain) {
+        record.redirectChain = lrError.details.chain;
+        const redirectDest = lrError.details.partialFinalUrl ?? lrError.details.chain.at(-1)?.location;
+        if (redirectDest) {
+          record.finalUrl = redirectDest;
+          const destHost = hostOf(redirectDest);
+          if (destHost && !isInfraHost(destHost) && registrableDomain(destHost) !== registrableDomain(hostOf(target))) {
+            record.crossDomainRedirect = redirectDest;
+          }
+        }
+      }
       logger?.debug?.('health-check failed', { host: hostOf(target), code: lrError.code });
       return record;
     }

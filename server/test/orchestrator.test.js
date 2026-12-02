@@ -750,3 +750,77 @@ test('key-free multi-hop rebrand where terminal site also shut down surfaces las
   assert.equal(result.finalResult?.url, 'https://hianime-dead.example/');
   assert.equal(result.finalResult?.isLastKnownUrl, true);
 });
+
+test('extracts archived 302 redirect target even when Wayback hopped off-archive to a dead host', async () => {
+  const engine = buildEngine({
+    health: {
+      'https://zoro-direct.example/': dead(),
+      'https://aniwatch-mid.example/': dead(),
+      'https://hianime-live.example/': live(siteIdentity('HiAnime', 'Watch anime.')),
+    },
+    waybackData: {
+      'https://zoro-direct.example/': {
+        snapshots: [{ timestamp: '20230701', statuscode: '302', html: '' }],
+      },
+      'https://aniwatch-mid.example/': {
+        snapshots: [{
+          timestamp: '20240201',
+          statuscode: '301',
+          finalUrl: 'https://web.archive.org/web/20240201id_/https://hianime-live.example/',
+          html: '',
+        }],
+      },
+    },
+  });
+
+  // Override fetchSnapshotContent behavior on first generation to simulate
+  // Wayback 302 -> dead external host throwing with partial chain details.
+  const { createOrchestrator } = await import('../src/core/orchestrator.js');
+  const { createEvidenceExtractor } = await import('../src/core/evidenceExtractor.js');
+  const { createCandidateVerifier } = await import('../src/core/candidateVerifier.js');
+  const { createConfidenceEngine } = await import('../src/core/confidence.js');
+  const checkUrl = async (u) => (String(u).includes('hianime-live.example')
+    ? { url: u, reachable: true, httpStatus: 200, reason: 'LIVE_OK', restricted: false, suspect: null, redirectChain: [], finalUrl: u, crossDomainRedirect: null, contentType: 'text/html', elapsedMs: 1, identity: extractIdentity('<html><title>HiAnime</title></html>', u), bodyLength: 40 }
+    : { url: u, reachable: false, httpStatus: null, reason: ERROR_CODES.DNS_FAILURE, restricted: false, suspect: null, redirectChain: [], finalUrl: null, crossDomainRedirect: null, contentType: null, elapsedMs: 1, identity: null, bodyLength: 0 });
+  const logger = { debug() {}, info() {}, warn() {}, error() {} };
+  const cfg = { maxDepth: 4, timeBudgetMs: 10_000, maxCandidatesPerGeneration: 6, maxAlternativeBranches: 3, maxSnapshotsAnalyzed: 3, minConfidenceToRecurse: 60, minConfidenceVerified: 80 };
+  const investigate = createOrchestrator({
+    checkUrl,
+    wayback: {
+      querySnapshots: async (u) => ({
+        available: true,
+        snapshots: [{ timestamp: '20230701', original: u, statuscode: '302', digest: `d-${u}` }],
+      }),
+      fetchSnapshotContent: async (snap) => {
+        if (String(snap.original).includes('zoro-direct.example')) {
+          throw new LrError(ERROR_CODES.CONNECTION_REFUSED, 'dead hop', {
+            details: {
+              chain: [{ url: `https://web.archive.org/web/${snap.timestamp}id_/${snap.original}`, status: 302, location: 'https://aniwatch-mid.example/' }],
+              partialFinalUrl: 'https://aniwatch-mid.example/',
+            },
+          });
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          body: '',
+          chain: [],
+          finalUrl: 'https://web.archive.org/web/20240201id_/https://hianime-live.example/',
+        };
+      },
+      playbackUrl: (s) => `https://web.archive.org/web/${s.timestamp}/${s.original}`,
+    },
+    search: { coverage: 'reduced', configuredProviders: [], availableProviders: [], buildQueries: () => [], async search() { return { configured: false, results: [] }; }, isPromisingResultHost: () => false },
+    mentions: null,
+    extractEvidence: createEvidenceExtractor({ logger }),
+    verifyCandidate: createCandidateVerifier({ checkUrl, logger }),
+    score: createConfidenceEngine({ config: cfg, logger }),
+    config: cfg,
+    logger,
+  });
+
+  const out = await investigate('https://zoro-direct.example/');
+  assert.equal(out.finalResult?.url, 'https://hianime-live.example/');
+  assert.equal(out.finalResult?.verified, true);
+  void engine;
+});
