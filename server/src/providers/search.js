@@ -12,6 +12,7 @@
  */
 
 import { LrError, ERROR_CODES } from '../util/errors.js';
+import { createTtlCache } from '../util/cache.js';
 
 const PUBLIC_SUFFIXish = /(\.com|\.net|\.org|\.io|\.dev|\.app|\.co|\.info|\.xyz)$/;
 
@@ -79,6 +80,8 @@ export function createSearchProvider({ fetcher, config }) {
     .map((definition) => webSearchProvider(definition, fetcher, config));
 
   const configured = providers.filter((provider) => provider.isConfigured());
+  const queryCache = createTtlCache(config.cacheTtlMs ?? 10 * 60_000, 200);
+  const inFlight = new Map();
 
   return {
     /** Coverage is honest: 'full' with keys, 'reduced' without. */
@@ -87,20 +90,37 @@ export function createSearchProvider({ fetcher, config }) {
     availableProviders: providers.map((provider) => provider.name),
 
     /**
-     * Runs the first available configured provider.
+     * Runs the first available configured provider (cached + deduplicated).
      * @returns {Promise<{ configured: boolean, results: Array, provider?: string }>}
      */
     async search(query) {
-      for (const provider of configured) {
-        try {
-          const results = await provider.search(query);
-          return { configured: true, results, provider: provider.name };
-        } catch (error) {
-          // Try the next configured provider before giving up.
-          if (provider === configured.at(-1)) throw error;
+      if (configured.length === 0) return { configured: false, results: [] };
+      const cacheKey = `s:${String(query || '').trim().toLowerCase()}`;
+      const cached = queryCache.get(cacheKey);
+      if (cached) return cached;
+      if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
+
+      const pending = (async () => {
+        for (const provider of configured) {
+          try {
+            const results = await provider.search(query);
+            const out = { configured: true, results, provider: provider.name };
+            queryCache.set(cacheKey, out);
+            return out;
+          } catch (error) {
+            // Try the next configured provider before giving up.
+            if (provider === configured.at(-1)) throw error;
+          }
         }
+        return { configured: false, results: [] };
+      })();
+
+      inFlight.set(cacheKey, pending);
+      try {
+        return await pending;
+      } finally {
+        inFlight.delete(cacheKey);
       }
-      return { configured: false, results: [] };
     },
 
     /** Builds evidence queries from historical identity. */

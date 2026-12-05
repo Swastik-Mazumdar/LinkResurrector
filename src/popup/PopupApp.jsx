@@ -227,11 +227,8 @@ export default function PopupApp() {
             <img src={wallpaperSrc} alt="" className="h-full w-full object-cover" />
           )}
           <div
-            className={`absolute inset-0 ${
-              theme === 'light'
-                ? 'bg-gradient-to-b from-white/45 via-white/35 to-white/55'
-                : 'bg-gradient-to-b from-black/40 via-black/30 to-black/50'
-            }`}
+            className="absolute inset-0 transition-colors duration-300"
+            style={{ backgroundColor: 'var(--lr-wallpaper-dim, rgba(6, 7, 10, 0.48))' }}
           />
         </div>
       )}
@@ -241,7 +238,7 @@ export default function PopupApp() {
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
           <div className="flex items-center gap-2">
             <Logo size="sm" />
-            <span className="font-mono text-[10px] tabular-nums text-zinc-500">v1.2.0</span>
+            <span className="font-mono text-[10px] tabular-nums text-zinc-500">v1.2.1</span>
           </div>
 
           <div
@@ -379,7 +376,7 @@ export default function PopupApp() {
 
         {/* Compact Save Form */}
         <form onSubmit={handleSaveLink} className="space-y-2 border-t border-white/[0.08] pt-3">
-          <div className="flex items-center gap-2 rounded-md border border-white/10 bg-panel px-2.5 py-1.5 focus-within:border-accent">
+          <div className="lr-input-box flex items-center gap-2 rounded-md border border-white/10 bg-panel px-2.5 py-1.5 focus-within:border-accent">
             <Icon name="link" className="h-3 w-3 shrink-0 text-zinc-500" />
             <input
               type="url"

@@ -12,7 +12,7 @@ const config = {
   rateLimitWindowMs: 60_000,
   rateLimitMax: 20,
   maxBodyBytes: 16 * 1024,
-  allowedOrigins: [],
+  allowedOrigins: ['chrome-extension://delpoelopfijifinemddekmakbkaijgb'],
   maxDepth: 4,
   timeBudgetMs: 90_000,
   maxCandidatesPerGeneration: 6,
@@ -185,11 +185,14 @@ test('per-IP rate limiting rejects bursts with RATE_LIMITED', async () => {
 test('CORS preflight reflects only a valid extension origin', async () => {
   const { server, baseUrl } = await startServer();
   try {
-    const extensionOrigin = `chrome-extension://${'a'.repeat(32)}`;
-    const response = await fetch(`${baseUrl}/api/resurrect`, { method: 'OPTIONS', headers: { origin: extensionOrigin } });
+    const pinnedOrigin = config.allowedOrigins[0];
+    const response = await fetch(`${baseUrl}/api/resurrect`, { method: 'OPTIONS', headers: { origin: pinnedOrigin } });
     assert.equal(response.status, 204);
-    assert.equal(response.headers.get('access-control-allow-origin'), extensionOrigin);
+    assert.equal(response.headers.get('access-control-allow-origin'), pinnedOrigin);
     assert.match(response.headers.get('access-control-allow-methods'), /POST/);
+    const unpinnedExt = await fetch(`${baseUrl}/api/resurrect`, { method: 'OPTIONS', headers: { origin: `chrome-extension://${'a'.repeat(32)}` } });
+    assert.equal(unpinnedExt.status, 403);
+    assert.equal(unpinnedExt.headers.get('access-control-allow-origin'), null);
     const denied = await fetch(`${baseUrl}/api/resurrect`, { method: 'OPTIONS', headers: { origin: 'https://attacker.example' } });
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.get('access-control-allow-origin'), null);

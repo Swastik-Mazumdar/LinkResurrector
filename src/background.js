@@ -9,6 +9,41 @@ const CHECK_INTERVAL_MINUTES = 30 * 24 * 60; // 43,200 minutes
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const REDIRECT_TTL_MS = 30_000;
 const recentRedirects = new Map();
+const recentResponseIps = new Map();
+
+function recordResponseIp(rawUrl, ip) {
+  if (!rawUrl || !ip) return;
+  const now = Date.now();
+  for (const [k, v] of recentResponseIps) {
+    if (now - v.ts > REDIRECT_TTL_MS || recentResponseIps.size > 200) {
+      recentResponseIps.delete(k);
+    }
+  }
+  const entry = { ip: String(ip), ts: now };
+  recentResponseIps.set(rawUrl, entry);
+  try {
+    recentResponseIps.set(new URL(rawUrl).href, entry);
+  } catch {}
+}
+
+function consumeResponseIp(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return null;
+  let key = rawUrl;
+  let entry = recentResponseIps.get(key);
+  if (!entry) {
+    try {
+      key = new URL(rawUrl).href;
+      entry = recentResponseIps.get(key);
+    } catch {}
+  }
+  if (!entry) return null;
+  recentResponseIps.delete(rawUrl);
+  recentResponseIps.delete(key);
+  if (Date.now() - entry.ts > REDIRECT_TTL_MS) return null;
+  return entry.ip;
+}
+
+globalThis.__lrConsumeResponseIp = consumeResponseIp;
 
 function recordRedirect(rawUrl, statusCode, location) {
   if (!rawUrl || !location) return;
@@ -76,6 +111,24 @@ if (typeof chrome !== 'undefined' && chrome.webRequest?.onHeadersReceived) {
   );
 }
 
+if (typeof chrome !== 'undefined' && chrome.webRequest?.onResponseStarted) {
+  const extOrigin = chrome.runtime.getURL('').replace(/\/$/, '');
+  chrome.webRequest.onResponseStarted.addListener(
+    (details) => {
+      if (!details.ip || typeof details.url !== 'string' || !/^https?:\/\//i.test(details.url)) return;
+      const initiatorMatchesSelf =
+        !details.initiator || details.initiator === extOrigin || details.initiator === 'null';
+      const isOwnTabless = details.tabId === -1 && initiatorMatchesSelf;
+      const isOwnOrigin =
+        details.initiator === extOrigin ||
+        String(details.documentUrl || '').startsWith(`${extOrigin}/`);
+      if (!isOwnTabless && !isOwnOrigin) return;
+      recordResponseIp(details.url, details.ip);
+    },
+    { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'other'] }
+  );
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
 });
@@ -99,6 +152,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'LR_GET_REDIRECT') {
     const entry = consumeRedirect(message.url);
     sendResponse(entry ? { ok: true, ...entry } : { ok: false });
+    return false;
+  }
+  if (message.type === 'LR_GET_RESPONSE_IP') {
+    const ip = consumeResponseIp(message.url);
+    sendResponse(ip ? { ok: true, ip } : { ok: false });
     return false;
   }
   if (message.type === 'LR_GET_STATUS') {

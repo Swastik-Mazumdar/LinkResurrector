@@ -25,6 +25,21 @@ export const AUTO_CHECK_INTERVAL_MINUTES = 30 * 24 * 60;
 export const AUTO_SYNC_LABEL = 'Auto-Sync: Monthly';
 export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal', 'Development', 'News', 'Shopping', 'Finance', 'Social', 'Other', 'Uncategorized'];
 
+export const VALID_THEMES = new Set([
+  'dark',
+  'light',
+  'midnight-indigo',
+  'emerald-forest',
+  'crimson-ember',
+  'amber-dusk',
+  'nordic-frost',
+  'warm-sand',
+]);
+
+export function normalizeThemeId(theme) {
+  return typeof theme === 'string' && VALID_THEMES.has(theme) ? theme : 'dark';
+}
+
 export const DEFAULT_SETTINGS = {
   monitoring: true,
   theme: 'dark',
@@ -34,6 +49,7 @@ export const DEFAULT_SETTINGS = {
     mimeType: '',
     fileName: '',
     snapshotDataUrl: '',
+    luminance: null,
     updatedAt: null,
   },
 };
@@ -263,11 +279,16 @@ function sanitizeWallpaperMeta(raw) {
     typeof raw.snapshotDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(raw.snapshotDataUrl)
       ? raw.snapshotDataUrl
       : '';
+  const luminance =
+    typeof raw.luminance === 'number' && Number.isFinite(raw.luminance)
+      ? Math.min(1, Math.max(0, Math.round(raw.luminance * 1000) / 1000))
+      : null;
   return {
     kind,
     mimeType: String(raw.mimeType || '').slice(0, 60),
     fileName: String(raw.fileName || '').replace(/[\x00-\x1f<>]/g, '').slice(0, 120),
     snapshotDataUrl,
+    luminance,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : null,
   };
 }
@@ -326,7 +347,7 @@ export async function getSettings() {
   const raw = stored && typeof stored === 'object' ? stored : {};
   return {
     monitoring: raw.monitoring !== false,
-    theme: raw.theme === 'light' ? 'light' : 'dark',
+    theme: normalizeThemeId(raw.theme),
     leaveWhitelist: sanitizeLeaveWhitelist(raw.leaveWhitelist),
     wallpaper: sanitizeWallpaperMeta(raw.wallpaper),
   };
@@ -344,7 +365,7 @@ export async function updateSettings(patch = {}) {
   const next = { ...current };
 
   if ('monitoring' in patch) next.monitoring = Boolean(patch.monitoring);
-  if ('theme' in patch) next.theme = patch.theme === 'light' ? 'light' : 'dark';
+  if ('theme' in patch) next.theme = normalizeThemeId(patch.theme);
   if ('leaveWhitelist' in patch) next.leaveWhitelist = sanitizeLeaveWhitelist(patch.leaveWhitelist);
   if ('wallpaper' in patch) next.wallpaper = sanitizeWallpaperMeta(patch.wallpaper);
 
@@ -431,7 +452,7 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
           basePatch.category = refined.category;
           basePatch.autoCategorized = true;
         }
-      } catch {}
+      } catch { }
     }
     const updated = await updateLink(link.id, basePatch);
     if (updated?.status === 'dead') {

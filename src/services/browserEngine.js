@@ -49,12 +49,15 @@ const noopLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
 function assertBrowserHostSafe(parsedUrl, allowPrivate = false) {
   if (allowPrivate) return;
-  const host = parsedUrl.hostname.toLowerCase();
+  const host = parsedUrl.hostname.toLowerCase().replace(/\.+$/, '');
   if (
     host === 'localhost' ||
+    host === '0.0.0.0' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
+    host.endsWith('.localdomain') ||
     host.endsWith('.internal') ||
+    host.endsWith('.arpa') ||
     host === 'metadata.google.internal'
   ) {
     throw new LrError(ERROR_CODES.SECURITY_BLOCKED, `Refusing local or internal host: ${host}`);
@@ -63,6 +66,88 @@ function assertBrowserHostSafe(parsedUrl, allowPrivate = false) {
   if (literal && isPrivateIp(literal)) {
     throw new LrError(ERROR_CODES.SECURITY_BLOCKED, `Refusing private/loopback IP: ${literal}`);
   }
+}
+
+async function resolveHostIpsViaDoH(host) {
+  const ips = [];
+  for (const rrType of ['A', 'AAAA']) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort('timeout'), 2000);
+    try {
+      const res = await globalThis.fetch(
+        `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${rrType}`,
+        {
+          headers: { accept: 'application/dns-json' },
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          cache: 'no-store',
+          signal: controller.signal,
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const ans of data?.Answer ?? []) {
+        if ((ans?.type === 1 || ans?.type === 28) && typeof ans?.data === 'string') {
+          ips.push(ans.data.trim());
+        }
+      }
+    } catch {
+      // DoH best-effort pre-check; connect-time webRequest IP check still enforces onResponseStarted
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return ips;
+}
+
+async function assertBrowserDnsSafe(parsedUrl, allowPrivate, options) {
+  if (allowPrivate) return;
+  const host = parsedUrl.hostname.toLowerCase().replace(/\.+$/, '');
+  if (!host || isIpLiteralHost(host)) return;
+
+  let ips = null;
+  if (typeof options?._resolveHostIps === 'function') {
+    ips = await options._resolveHostIps(host);
+  } else if (
+    typeof chrome !== 'undefined' &&
+    chrome?.runtime?.id &&
+    !options?._fetch &&
+    host !== 'dns.google'
+  ) {
+    ips = await resolveHostIpsViaDoH(host);
+  }
+
+  if (Array.isArray(ips)) {
+    for (const ip of ips) {
+      if (isPrivateIp(ip)) {
+        throw new LrError(
+          ERROR_CODES.SECURITY_BLOCKED,
+          `Refusing host ${host} resolving to private/loopback IP: ${ip}`
+        );
+      }
+    }
+  }
+}
+
+async function lookupConnectedIp(url, options) {
+  if (typeof options?._getConnectedIp === 'function') {
+    return options._getConnectedIp(url);
+  }
+  if (typeof globalThis.__lrConsumeResponseIp === 'function') {
+    return globalThis.__lrConsumeResponseIp(url);
+  }
+  if (typeof chrome !== 'undefined' && chrome?.runtime?.id && chrome.runtime?.sendMessage) {
+    try {
+      const res = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'LR_GET_RESPONSE_IP', url }, (reply) => {
+          if (chrome.runtime?.lastError) resolve(null);
+          else resolve(reply);
+        });
+      });
+      if (res?.ok && res?.ip) return res.ip;
+    } catch {}
+  }
+  return null;
 }
 
 async function lookupCapturedRedirect(url, options) {
@@ -102,6 +187,7 @@ export function createBrowserFetcher(defaults = {}) {
     const started = Date.now();
     let current = parseAndValidateUrl(String(rawUrl));
     assertBrowserHostSafe(current, allowPrivate);
+    await assertBrowserDnsSafe(current, allowPrivate, options);
 
     // Strip forbidden browser fetch headers just in case
     const safeHeaders = {};
@@ -154,12 +240,23 @@ export function createBrowserFetcher(defaults = {}) {
         if (captured?.location) {
           const nextUrl = parseAndValidateUrl(new URL(captured.location, current.href).href);
           assertBrowserHostSafe(nextUrl, allowPrivate);
+          await assertBrowserDnsSafe(nextUrl, allowPrivate, options);
           chain.push({ url: current.href, status: captured.statusCode || 302, location: nextUrl.href });
           if (hop === maxRedirects) {
             throw new LrError(ERROR_CODES.TOO_MANY_REDIRECTS, `Too many redirects (>${maxRedirects}).`, { details: { chain } });
           }
           current = nextUrl;
           continue;
+        }
+
+        // In MV3 extension runtime with webRequest active, refuse uncaptured
+        // opaqueredirect rather than issuing an unvalidated redirect: 'follow'.
+        if (typeof chrome !== 'undefined' && chrome?.webRequest?.onHeadersReceived && !allowPrivate) {
+          throw new LrError(
+            ERROR_CODES.SECURITY_BLOCKED,
+            'Redirect target could not be pre-validated.',
+            { details: { chain } }
+          );
         }
 
         // Fallback outside webRequest contexts: re-fetch with 'follow' (still
@@ -208,12 +305,23 @@ export function createBrowserFetcher(defaults = {}) {
 
       const nextUrl = parseAndValidateUrl(new URL(location, current.href).href);
       assertBrowserHostSafe(nextUrl, allowPrivate);
+      await assertBrowserDnsSafe(nextUrl, allowPrivate, options);
       current = nextUrl;
     }
 
     const finalUrlHref = response.url || current.href;
     const finalParsed = parseAndValidateUrl(finalUrlHref);
     assertBrowserHostSafe(finalParsed, allowPrivate);
+    if (!allowPrivate) {
+      const connectedIp = await lookupConnectedIp(finalParsed.href, options);
+      if (connectedIp && isPrivateIp(connectedIp)) {
+        try { await response.body?.cancel?.(); } catch {}
+        throw new LrError(
+          ERROR_CODES.SECURITY_BLOCKED,
+          `Refusing response from private/loopback IP: ${connectedIp}`
+        );
+      }
+    }
     if (finalParsed.href !== current.href) {
       chain.push({ url: finalParsed.href, status: response.status, location: null });
     }
@@ -315,7 +423,7 @@ export function getBrowserEngine() {
     async health() {
       return {
         ok: true,
-        version: '1.2.0',
+        version: '1.2.1',
         runtime: 'extension-builtin',
         searchCoverage: 'reduced',
         mentionSources: mentions.sources,
