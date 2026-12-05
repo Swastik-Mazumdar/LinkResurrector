@@ -200,11 +200,15 @@ LinkResurrector is tested using automated security verification suites covering 
    - External opens re-validate `safeHref()` / `normalizeWhitelistUrl()` on confirm and open tabs with `'noopener,noreferrer'`.
 2. **Dead-Link & Unverified URL Locking (`LinkTable.jsx`, `PopupApp.jsx`, `ResurrectorView.jsx`):**
    - All dead links, `isLastKnownUrl` entries, and unverified successor candidates render with zero `<a href>` or `target="_blank"` tags, `select-none`, `draggable={false}`, and prevented `onCopy`, `onCut`, `onContextMenu`, and `onDragStart` handlers.
-3. **SSRF, DNS Rebinding & Host Guard (`server/src/security/ssrf.js`, `src/services/browserEngine.js`, `server/src/server.js`):**
-   - Refuses `localhost`, `127.0.0.0/8`, `::1`, `::ffff:7f00:1`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), link-local / cloud metadata (`169.254.0.0/16`, `169.254.169.254`, `metadata.google.internal`) pre-fetch and on every redirect hop.
-   - Local daemon uses connect-time socket IP inspection (`safeLookupFactory`) and returns `403 SECURITY_BLOCKED` on tampered `Host` headers.
-4. **MV3 `webRequest` Isolation (`src/background.js`):**
-   - `onHeadersReceived` captures `Location` headers only for self-initiated requests (`initiatorMatchesSelf`, `extOrigin` check, rejects foreign extension background requests on `tabId === -1`) and blocks CRLF or >2048-char headers.
+3. **SSRF, DNS Rebinding & Host Guard (`server/src/security/ssrf.js`, `src/services/browserEngine.js`, `server/src/api/routes.js`):**
+   - Refuses `localhost`, `0.0.0.0`, `127.0.0.0/8`, `::1`, `::ffff:7f00:1`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), link-local / cloud metadata (`169.254.0.0/16`, `169.254.169.254`, `metadata.google.internal`, trailing-dot FQDNs, `.localdomain`, `.arpa`) pre-fetch and on every redirect hop.
+   - Built-in browser engine adds pre-connect DoH DNS validation (`assertBrowserDnsSafe`), connect-time `chrome.webRequest.onResponseStarted` peer-IP inspection (`LR_GET_RESPONSE_IP`), and fail-closed rejection on uncaptured `opaqueredirect` responses when `webRequest` is active.
+   - Local daemon uses connect-time socket IP inspection (`safeLookupFactory`), enforces pinned extension-origin CORS (`isAllowedOrigin`), returns `403 SECURITY_BLOCKED` on tampered `Host` headers, sets `x-content-type-options: nosniff` / `x-frame-options: DENY` / `referrer-policy: no-referrer` / `cache-control: no-store`, and rejects nested `__proto__`/`constructor`/`prototype` keys (`hasForbiddenKey`).
+4. **MV3 `webRequest` Isolation, CSP & Native IPC Hardening (`src/background.js`, `public/manifest.json`, `server/native-host.js`, `server/src/util/html.js`):**
+   - `onHeadersReceived` and `onResponseStarted` capture redirect/IP metadata only for self-initiated requests (`initiatorMatchesSelf`, `extOrigin` check) and reject CRLF or >2048-char headers.
+   - Explicit MV3 `extension_pages` CSP (`script-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'`).
+   - Native Messaging host stores its lockfile and diagnostic log in a `0o700` user-private directory, opens logs with `O_NOFOLLOW` (`0o600`), and verifies `randomUUID()` lock tokens + `ino`/`dev` before stale-lock reclamation.
+   - HTML metadata extraction (`stripAngleTags`, `findTags`, `stripTagBlock`, bounded `<title>`) runs in linear $O(N)$ time to prevent ReDoS over 512 KB responses.
 5. **Upload XSS & UI Sanitization (`appearanceService.js`, `SiteIcon.jsx`, `format.js`):**
    - Zero `eval()` or `dangerouslySetInnerHTML`; `safeHref()` neutralizes dangerous schemes; wallpaper uploads block SVGs and verify binary file magic headers (`PNG`, `JPEG`, `WebP`, `GIF`, `AVIF`, `MP4`, `WebM`, `MOV`, `OGG`); `SiteIcon.jsx` refuses favicon requests for non-public, local, or IP-literal hosts.
 
@@ -230,8 +234,8 @@ Failing:               0
 
 ## 8. Installation & Building from Source
 
-- **From `LinkResurrector-v1.2.0.zip` (Fastest):**
-  1. Download and extract [`LinkResurrector-v1.2.0.zip`](LinkResurrector-v1.2.0.zip) into a folder containing `manifest.json`.
+- **From `LinkResurrector-v1.2.1.zip` (Fastest):**
+  1. Download and extract [`LinkResurrector-v1.2.1.zip`](LinkResurrector-v1.2.1.zip) into a folder containing `manifest.json`.
   2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, click **Load unpacked**, and select the extracted folder.
 - **Build & Test from Source:**
   ```bash
