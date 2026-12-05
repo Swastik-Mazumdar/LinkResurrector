@@ -5,12 +5,12 @@
 **Autonomous bookmark preservation, migration recovery, and safe-navigation vault for Chrome and Brave.**  
 Traces dead websites across HTTP redirects, historical archives, and public developer/reference APIs — independently verifying live successors, locking permanently dead links, and guarding external browser navigation.
 
-[![Version](https://img.shields.io/badge/version-1.2.0-D95F38.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-1.2.1-D95F38.svg?style=flat-square)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](public/manifest.json)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](server/)
-[![Test Suite](https://img.shields.io/badge/Tests-143%20%2F%20143%20Passing-brightgreen?style=flat-square&logo=checkmarx)](test/)
-[![Release Package](https://img.shields.io/badge/Release-v1.2.0%20ZIP-2563EB?style=flat-square&logo=zip)](LinkResurrector-v1.2.0.zip)
+[![Test Suite](https://img.shields.io/badge/Tests-148%20%2F%20148%20Passing-brightgreen?style=flat-square&logo=checkmarx)](test/)
+[![Release Package](https://img.shields.io/badge/Release-v1.2.1%20ZIP-2563EB?style=flat-square&logo=zip)](package.json)
 
 </div>
 
@@ -18,7 +18,7 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 
 ## Table of Contents
 
-1. [What's New in v1.2.0](#1-whats-new-in-v120)
+1. [What's New in v1.2.1](#1-whats-new-in-v121)
 2. [How the Engine Works (Complete End-to-End Pipeline)](#2-how-the-engine-works-complete-end-to-end-pipeline)
 3. [How Engine Working Evolved Since v1.0.0](#3-how-engine-working-evolved-since-v100)
 4. [Every API, Permission & Stack Component Used](#4-every-api-permission--stack-component-used)
@@ -31,7 +31,22 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 
 ---
 
-## 1. What's New in v1.2.0
+## 1. What's New in v1.2.1
+
+- **Predefined Themes (`src/services/appearanceService.js`, `src/dashboard/SettingsView.jsx`):**
+  Added 8 curated predefined themes (**Obsidian**, **Daylight**, **Midnight Indigo**, **Emerald Forest**, **Crimson Ember**, **Amber Dusk**, **Nordic Frost**, and **Warm Sand**) with color-swatch previews and dark/light mode persistence across Dashboard and Popup.
+- **Clear Translucent Panels & Dynamic Wallpaper Dimming (`appearanceService.js`, `global.css`, `DashboardApp.jsx`, `PopupApp.jsx`):**
+  Computes perceived wallpaper luminance and dynamically strengthens the wallpaper dim scrim (`--lr-wallpaper-dim`) as wallpapers get brighter, while keeping panels and text boxes clear/translucent in the user's chosen theme so all text and muted labels remain legible.
+- **Faster Engine Discovery (`orchestrator.js`, `search.js`, `mentions.js`, `wayback.js`, `cache.js`):**
+  Parallelized Wayback snapshot fetches and search queries, ran search + public web-mention lookups concurrently, added TTL caching with in-flight request deduplication across providers, and upgraded `createTtlCache` to $O(1)$ LRU eviction.
+- **Comprehensive Security Hardening (v1.2.1 Audit Fixes):**
+  - Added explicit MV3 `extension_pages` CSP (`script-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'`) in `public/manifest.json`.
+  - Enforced pinned extension origin CORS in `server/src/api/routes.js`, added `x-content-type-options`, `x-frame-options`, `referrer-policy`, `cache-control: no-store`, and recursive `hasForbiddenKey` prototype-pollution checks.
+  - Added pre-connect DoH DNS validation + `chrome.webRequest.onResponseStarted` connected-IP SSRF checks, trailing-dot FQDN blocking, and fail-closed `opaqueredirect` handling in `src/services/browserEngine.js` & `src/background.js`.
+  - Moved `server/native-host.js` lock/diagnostic files into a `0o700` user-private directory, opened diagnostics with `O_NOFOLLOW`, and added `randomUUID()` lock tokens + `ino`/`dev` stale-lock verification.
+  - Replaced polynomial backtracking HTML regexes in `server/src/util/html.js` with linear-time $O(N)$ `indexOf`-based scanners (`stripAngleTags`, `findTags`, `stripTagBlock`).
+
+### Earlier in v1.2.0
 
 - **Leave-Extension Warning Modal (`src/components/LeaveWarningModal.jsx`):**
   Every clickable external link across the Popup, Saved Links table, Overview, and Resurrector intercepts navigation through a confirmation dialog (`"You are about to leave the extension and go to a website"`) showing the sanitized full destination URL before opening in a new tab with `noopener,noreferrer`.
@@ -53,7 +68,7 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 ## 2. How the Engine Works (Complete End-to-End Pipeline)
 
 All link checks and recovery jobs run locally through the 3-tier dispatcher in [`src/services/backend.js`](src/services/backend.js):
-1. **Chrome Native Messaging** (`com.linkresurrector.native`) when an up-to-date `1.2.0` host is installed.
+1. **Chrome Native Messaging** (`com.linkresurrector.native`) when an up-to-date `1.2.1` host is installed.
 2. **Local Node.js Daemon** (`http://127.0.0.1:8787`) when running via `npm run setup`.
 3. **Built-in Extension Engine** ([`src/services/browserEngine.js`](src/services/browserEngine.js)), which bundles the shared core (`server/src/core/*`, `server/src/providers/*`, `server/src/util/*`) directly inside Chrome MV3 so the extension works immediately with zero setup.
 
@@ -109,9 +124,9 @@ Input URL (normalized, public HTTP/HTTPS, no credentials)
 
 ## 3. How Engine Working Evolved Since v1.0.0
 
-| Subsystem | v1.0.0 (Initial) | v1.1.1 (Zero-Setup & Redirect Fix) | v1.2.0 (Current) |
+| Subsystem | v1.0.0 (Initial) | v1.1.1 (Zero-Setup & Redirect Fix) | v1.2.1 (Current) |
 |---|---|---|---|
-| **Runtime & Setup** | Required installing local Node daemon + pinning Chrome Extension ID in manifest manually | Added built-in Vite-bundled MV3 browser engine (`browserEngine.js`), signed **CRX3** (`Cr24` v3) + pinned ID, and host version checks | Unified `1.2.0` runtime handshake (`backend.js`, `native-host.js`, `routes.js`, `browserEngine.js`) |
+| **Runtime & Setup** | Required installing local Node daemon + pinning Chrome Extension ID in manifest manually | Added built-in Vite-bundled MV3 browser engine (`browserEngine.js`), signed **CRX3** (`Cr24` v3) + pinned ID, and host version checks | Unified `1.2.1` runtime handshake (`backend.js`, `native-host.js`, `routes.js`, `browserEngine.js`), pinned CORS, private IPC dir |
 | **HTTP `30x` Redirects** | Used standard Node `fetch`; browser `redirect: 'manual'` failed on Chrome `opaqueredirect` (`status: 0`) | Added scoped MV3 `webRequest.onHeadersReceived` hop-by-hop capture + cache-bypassed `no-store` manual fetch + separate `isAdOrSeizureHost` | Hardened initiator ownership checks (`initiatorMatchesSelf`) and header CRLF/length clamping in `background.js` |
 | **HTML & Archive Recovery** | Basic title scraping & rigid `<meta refresh>` regex; single-failure could abort Wayback | Added streamed HTML body truncation, `og:title` fallback, JS redirect extraction, CDX `301\|302` captures, 15s Wayback timeout, and apex fallbacks | Retained clean historical capture + simplified Resurrector view to show verified result / locked status directly |
 | **Discovery Providers** | Wayback + unreliable Reddit JSON scraping; sequential candidate loop | Removed Reddit search completely; added **HN Algolia, DDG IA, GitHub, Wikipedia, `crt.sh`** in parallel + root-domain ranking + depth-4 multi-hop chaining | Full transparency in docs; public-hostname favicon checks (`SiteIcon.jsx`) |
@@ -131,7 +146,7 @@ Input URL (normalized, public HTTP/HTTPS, no credentials)
 | `https://archive.org/wayback/available` | Fallback archive snapshot lookup | Clean target URL only |
 | `https://hn.algolia.com/api/v1/search` | Official Hacker News public discussion mentions | Stripped domain / brand query only; 24h TTL cache |
 | `https://api.duckduckgo.com/` | Official DuckDuckGo Instant Answer JSON API | Brand/domain query (`t=LinkResurrector`, `no_redirect=1`) |
-| `https://api.github.com/search/repositories` | Official GitHub repository search for moved projects | Public brand/domain query (`User-Agent: LinkResurrector/1.2.0`) |
+| `https://api.github.com/search/repositories` | Official GitHub repository search for moved projects | Public brand/domain query (`User-Agent: LinkResurrector/1.2.1`) |
 | `https://en.wikipedia.org/w/api.php` | Official MediaWiki search & intro summary API | Brand query only (`origin=*`) |
 | `https://crt.sh/` | Public TLS Certificate Transparency domain records | Registrable domain only (skipped for non-public/local TLDs) |
 | `https://www.google.com/s2/favicons` | Website icon thumbnails in Popup/Dashboard UI | Strictly validated public non-IP domain names only (`SiteIcon.jsx`) |
@@ -198,15 +213,16 @@ LinkResurrector is tested using automated security verification suites covering 
 ## 7. Testing & Verification Report
 
 ```text
-Total Automated Tests: 143 tests across 2 suites
-Passing:               143 / 143 (100% passing)
+Total Automated Tests: 148 tests across 2 suites
+Passing:               148 / 148 (100% passing)
 Failing:               0
 ```
 
-- **Extension, UI Invariants & Security Suite (`npm test` — 16/16 passing):**
+- **Extension, UI Invariants & Security Suite (`npm test` — 21/21 passing):**
   - `test/frontend-backend.test.js`: Native helper lifecycle, HTTP `403` vs `404` status mapping, unverified suggestion isolation, `safeHref` XSS defense, interrupted-check crash recovery.
   - `test/v101-features-and-pentest.test.js`: Auto-categorization, magic-byte upload security tests (SVG XSS rejection), CRX3 `Cr24` v3 signature/ID pinning, built-in engine MV3 hop-by-hop `30x` tracing & private-IP redirect blocking.
-  - `test/v120-security-and-features.test.js`: Whitelist spoof/downgrade/homograph/credential rejection, prototype-pollution immunity, automatic whitelist pruning on delete, dead-link locking invariants, Resurrector simplification, HD unblurred wallpaper checks, `webRequest` initiator isolation, public-hostname favicon checks, and `1.2.0` version parity.
+  - `test/v120-security-and-features.test.js`: Whitelist spoof/downgrade/homograph/credential rejection, prototype-pollution immunity, automatic whitelist pruning on delete, dead-link locking invariants, Resurrector simplification, HD unblurred wallpaper checks, `webRequest` initiator isolation, public-hostname favicon checks, and `1.2.1` version parity.
+  - `test/v121-features-and-security.test.js`: Dynamic wallpaper dimming contrast, predefined themes, search caching/deduplication, manifest CSP & API security headers, nested prototype-pollution guard, trailing-dot & DNS/connected-IP SSRF blocking, and linear-time HTML parsing.
 - **Engine, Orchestrator & Daemon Security Suite (`npm run test:engine` — 127/127 passing):**
   - Covers `server/test/*.test.js` (`api`, `confidence`, `evidence`, `health`, `intake`, `jobStore`, `mentions`, `nativeHost`, `nativeProtocol`, `orchestrator`, `search`, `security`, `v101-security-and-redirect-guard`, `verification`, `wayback`).
 
@@ -233,7 +249,7 @@ Failing:               0
 
 ```text
 LinkResurrector/
-├── public/                        # MV3 manifest (v1.2.0, pinned key) & icons
+├── public/                        # MV3 manifest (v1.2.1, pinned key, strict CSP) & icons
 ├── src/
 │   ├── background.js              # Scoped MV3 webRequest 30x capture & monthly alarm
 │   ├── components/                # LeaveWarningModal, Logo, Icon, SiteIcon, StatusBadge, etc.
@@ -250,10 +266,9 @@ LinkResurrector/
 │   ├── native-host.js             # Chrome Native Messaging stdin/stdout bridge
 │   └── test/                      # 127 engine & security unit tests
 ├── scripts/                       # CRX3 packer & icon generator
-├── test/                          # 16 extension, UI invariant & security unit tests
-├── LinkResurrector-v1.2.0.zip     # Packed v1.2.0 extension release bundle
-├── tailwind.config.js             # Editorial Dark/Light token configuration
-├── package.json                   # Scripts & v1.2.0 metadata
+├── test/                          # 21 extension, UI invariant & security unit tests
+├── tailwind.config.js             # Predefined theme & wallpaper token configuration
+├── package.json                   # Scripts & v1.2.1 metadata
 └── README.md
 ```
 
@@ -269,5 +284,5 @@ LinkResurrector/
 ---
 
 <div align="center">
-  <b>LinkResurrector v1.2.0</b> • Built by Swastik Mazumdar • MIT Licensed
+  <b>LinkResurrector v1.2.1</b> • Built by Swastik Mazumdar • MIT Licensed
 </div>
