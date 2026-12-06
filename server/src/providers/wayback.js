@@ -10,7 +10,7 @@ import { LrError, ERROR_CODES } from '../util/errors.js';
 import { createTtlCache, createRateGate } from '../util/cache.js';
 
 const CDX_FIELDS = 'timestamp,original,statuscode,mimetype,digest,length';
-const WAYBACK_USER_AGENT = 'LinkResurrector/1.2.0 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+const WAYBACK_USER_AGENT = 'LinkResurrector/1.2.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
 
 function sanitizeUrlForArchive(rawUrl) {
   try {
@@ -27,6 +27,7 @@ function sanitizeUrlForArchive(rawUrl) {
 export function createWaybackClient({ fetcher, config, logger }) {
   const { wayback } = config;
   const cache = createTtlCache(config.cacheTtlMs, 200);
+  const inFlight = new Map();
   const gate = createRateGate(wayback.minIntervalMs);
 
   const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
@@ -160,18 +161,33 @@ export function createWaybackClient({ fetcher, config, logger }) {
     return result;
   }
 
-  /** Fetches the raw (id_) archived content of a snapshot. */
+  /** Fetches the raw (id_) archived content of a snapshot (cached + deduplicated). */
   async function fetchSnapshotContent(snapshot) {
     const playbackFree = `${wayback.webEndpoint}${snapshot.timestamp}id_/${snapshot.original}`;
+    const cacheKey = `snap:${playbackFree}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return cached;
+    if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
+
     const waybackTimeoutMs = Math.max(config.fetchTimeoutMs ?? 8_000, 15_000);
-    return gate(() =>
+    const pending = gate(() =>
       fetcher(playbackFree, {
         timeoutMs: waybackTimeoutMs,
         maxBytes: config.maxResponseBytes,
         truncateOnOverflow: true,
         headers: { accept: 'text/html', 'user-agent': WAYBACK_USER_AGENT },
       })
-    );
+    ).then((res) => {
+      if (res && res.status === 200) cache.set(cacheKey, res);
+      return res;
+    });
+
+    inFlight.set(cacheKey, pending);
+    try {
+      return await pending;
+    } finally {
+      inFlight.delete(cacheKey);
+    }
   }
 
   /** Historical playback URL for UI fallbacks (clearly labeled as archived). */

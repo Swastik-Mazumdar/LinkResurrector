@@ -206,11 +206,8 @@ export default function DashboardApp() {
             />
           )}
           <div
-            className={`absolute inset-0 ${
-              theme === 'light'
-                ? 'bg-gradient-to-b from-white/45 via-white/35 to-white/55'
-                : 'bg-gradient-to-b from-black/40 via-black/30 to-black/50'
-            }`}
+            className="absolute inset-0 transition-colors duration-300"
+            style={{ backgroundColor: 'var(--lr-wallpaper-dim, rgba(6, 7, 10, 0.48))' }}
           />
         </div>
       )}
@@ -247,7 +244,7 @@ export default function DashboardApp() {
                   />
                   <span>{AUTO_SYNC_LABEL}</span>
                   <span className="text-zinc-600">·</span>
-                  <span>v1.2.0</span>
+                  <span>v1.2.1</span>
                 </span>
 
                 <button

@@ -30,6 +30,7 @@ export function createApiServer(deps) {
       return sendError(response, new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Host header is not allowed.', { status: 403 }));
     }
 
+    setSecurityHeaders(response);
     const origin = request.headers.origin;
     if (origin && !isAllowedOrigin(origin, config.allowedOrigins ?? [])) {
       return sendError(response, new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Request origin is not allowed.', { status: 403 }));
@@ -47,7 +48,7 @@ export function createApiServer(deps) {
         ok: true,
         service: 'linkresurrector-engine',
         runtime: 'daemon',
-        version: '1.2.0',
+        version: '1.2.1',
         uptimeSeconds: Math.round(process.uptime()),
         providers: {
           search: {
@@ -216,11 +217,8 @@ export function createApiServer(deps) {
       if (text) {
         try {
           body = JSON.parse(text);
-          if (body && typeof body === 'object') {
-            const forbidden = ['__proto__', 'constructor', 'prototype'];
-            if (forbidden.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
-              return sendError(response, new LrError(ERROR_CODES.BAD_REQUEST, 'Malformed payload keys.', { status: 400 }));
-            }
+          if (hasForbiddenKey(body)) {
+            return sendError(response, new LrError(ERROR_CODES.BAD_REQUEST, 'Malformed payload keys.', { status: 400 }));
           }
         } catch {
           return sendError(response, new LrError(ERROR_CODES.BAD_REQUEST, 'Body is not valid JSON.', { status: 400 }));
@@ -242,9 +240,31 @@ export function createApiServer(deps) {
   }
 }
 
+function setSecurityHeaders(response) {
+  response.setHeader('x-content-type-options', 'nosniff');
+  response.setHeader('x-frame-options', 'DENY');
+  response.setHeader('referrer-policy', 'no-referrer');
+  response.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+}
+
+function hasForbiddenKey(value, depth = 0) {
+  if (depth > 16 || !value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => hasForbiddenKey(item, depth + 1));
+  }
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return true;
+    if (hasForbiddenKey(value[key], depth + 1)) return true;
+  }
+  return false;
+}
+
 function sendJson(response, status, payload) {
   if (response.writableEnded || response.headersSent) return;
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
   response.end(JSON.stringify(payload));
 }
 
@@ -269,6 +289,5 @@ function clientIpOf(request) {
 }
 
 function isAllowedOrigin(origin, configuredOrigins) {
-  if (configuredOrigins.includes(origin)) return true;
-  return /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+  return Array.isArray(configuredOrigins) && configuredOrigins.includes(origin);
 }

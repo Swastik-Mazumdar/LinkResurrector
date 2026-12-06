@@ -11,14 +11,16 @@ export function createTtlCache(ttlMs, maxSize = 500) {
         store.delete(key);
         return undefined;
       }
+      // Refresh insertion order for O(1) LRU eviction
+      store.delete(key);
+      store.set(key, entry);
       return entry.value;
     },
     set(key, value) {
-      if (store.size >= maxSize) {
-        const oldest = [...store.entries()].sort(
-          (a, b) => a[1].expiresAt - b[1].expiresAt
-        )[0];
-        if (oldest) store.delete(oldest[0]);
+      if (store.has(key)) store.delete(key);
+      else if (store.size >= maxSize) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey !== undefined) store.delete(oldestKey);
       }
       store.set(key, { value, expiresAt: Date.now() + ttlMs });
     },

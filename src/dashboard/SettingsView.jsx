@@ -4,7 +4,9 @@ import SiteIcon from '../components/SiteIcon.jsx';
 import Toggle from '../components/Toggle.jsx';
 import {
   clearWallpaper,
+  getThemeDefinition,
   loadWallpaperMedia,
+  PREDEFINED_THEMES,
   saveWallpaperFile,
   setTheme,
 } from '../services/appearanceService.js';
@@ -49,7 +51,8 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
       const updated = await setTheme(nextTheme);
       setSettings(updated);
       onSettingsChange?.(updated);
-      onFlash?.(`Switched to ${nextTheme === 'light' ? 'Light' : 'Dark'} theme`);
+      const def = getThemeDefinition(updated.theme);
+      onFlash?.(`Switched to ${def.name} theme`);
     } catch (err) {
       onFlash?.(err.message || 'Could not update theme', 'danger');
     }
@@ -161,40 +164,64 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
     );
   }
 
-  const isLight = settings.theme === 'light';
+  const activeThemeId = settings.theme || 'dark';
 
   return (
     <div className="lr-surface lr-surface-padded divide-y divide-white/[0.08] rounded-md pb-8">
-      {/* Row 1: Theme */}
-      <section className="flex flex-wrap items-center justify-between gap-4 py-5">
-        <div>
-          <h2 className="text-[13px] font-semibold text-white">Theme</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Choose surface contrast for the dashboard and popup.
-          </p>
+      {/* Row 1: Predefined Themes */}
+      <section className="space-y-4 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-[13px] font-semibold text-white">Predefined Themes</h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Choose a curated color palette for the dashboard and popup.
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-500">
+            Active: {getThemeDefinition(activeThemeId).name}
+          </span>
         </div>
 
-        <div className="inline-flex rounded-md border border-white/10 bg-panel p-0.5">
-          <button
-            type="button"
-            onClick={() => handleThemeSwitch('dark')}
-            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 text-xs font-medium transition-colors ${
-              !isLight ? 'bg-accent text-white' : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Icon name="moon" className="h-3 w-3" />
-            Dark
-          </button>
-          <button
-            type="button"
-            onClick={() => handleThemeSwitch('light')}
-            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 text-xs font-medium transition-colors ${
-              isLight ? 'bg-accent text-white' : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Icon name="sun" className="h-3 w-3" />
-            Light
-          </button>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {PREDEFINED_THEMES.map((themeItem) => {
+            const selected = activeThemeId === themeItem.id;
+            return (
+              <button
+                key={themeItem.id}
+                type="button"
+                onClick={() => handleThemeSwitch(themeItem.id)}
+                aria-pressed={selected}
+                className={`group flex flex-col gap-2 rounded-md border p-2.5 text-left transition-all ${
+                  selected
+                    ? 'border-accent bg-accent/10 ring-1 ring-accent/40'
+                    : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center -space-x-1">
+                    {themeItem.swatches.map((hex, i) => (
+                      <span
+                        key={i}
+                        className="h-3.5 w-3.5 rounded-full border border-white/20 shadow-sm"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <span className="rounded px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-400 bg-white/[0.04]">
+                    {themeItem.mode}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-medium text-white">
+                    {themeItem.name}
+                  </span>
+                  {selected && (
+                    <Icon name="check" className="h-3 w-3 shrink-0 text-accent" />
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 

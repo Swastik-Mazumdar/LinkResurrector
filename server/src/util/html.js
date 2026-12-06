@@ -63,24 +63,119 @@ function decodeEntities(text) {
   );
 }
 
+function stripAngleTags(str) {
+  let out = '';
+  let pos = 0;
+  let cachedGt = -2;
+  while (pos < str.length) {
+    const lt = str.indexOf('<', pos);
+    if (lt === -1) {
+      out += str.slice(pos);
+      break;
+    }
+    out += str.slice(pos, lt);
+    if (cachedGt !== -1 && cachedGt < lt + 1) {
+      cachedGt = str.indexOf('>', lt + 1);
+    }
+    const gt = cachedGt;
+    if (gt === -1) {
+      out += ' ' + str.slice(lt + 1);
+      break;
+    }
+    const nextLt = str.indexOf('<', lt + 1);
+    if (nextLt !== -1 && nextLt < gt) {
+      // Unclosed '<' before next '<': emit space and advance to nextLt in O(1) (reuse cachedGt)
+      out += ' ' + str.slice(lt + 1, nextLt);
+      pos = nextLt;
+    } else {
+      out += ' ';
+      pos = gt + 1;
+    }
+  }
+  return out;
+}
+
 /** Strips tags, decodes entities, removes remaining angle brackets, clamps length. */
 export function sanitizeText(raw, max = 300) {
-  return decodeEntities(String(raw ?? ''))
-    .replace(/<[^>]*>/g, ' ')
+  return stripAngleTags(decodeEntities(String(raw ?? '')))
     .replace(/[<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);
 }
 
+function findTags(html, tagName) {
+  const lower = html.toLowerCase();
+  const open = `<${tagName}`;
+  const tags = [];
+  let pos = 0;
+  let cachedGt = -2;
+  while (pos < html.length) {
+    const start = lower.indexOf(open, pos);
+    if (start === -1) break;
+    const after = lower[start + open.length];
+    if (after && !/[\s>]/.test(after)) {
+      pos = start + open.length;
+      continue;
+    }
+    if (cachedGt !== -1 && cachedGt < start + open.length) {
+      cachedGt = lower.indexOf('>', start + open.length);
+    }
+    const gt = cachedGt;
+    if (gt === -1) break;
+    const nextLt = lower.indexOf('<', start + open.length);
+    if (nextLt !== -1 && nextLt < gt) {
+      pos = nextLt;
+      continue;
+    }
+    if (gt - start <= 2048) {
+      tags.push(html.slice(start, gt + 1));
+    }
+    pos = gt + 1;
+  }
+  return tags;
+}
+
 function metaContent(html, attributePattern) {
-  const pattern = new RegExp(
-    `<meta\\s+[^>]*?${attributePattern}[^>]*?>`,
-    'i'
-  );
-  const tag = html.match(pattern)?.[0] ?? '';
-  const content = tag.match(/content\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  return content ? sanitizeText(content[2] ?? content[3] ?? content[4] ?? '', 500) : '';
+  const attrRe = new RegExp(attributePattern, 'i');
+  for (const tag of findTags(html, 'meta')) {
+    if (!attrRe.test(tag)) continue;
+    const content = tag.match(/content\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    if (content) return sanitizeText(content[2] ?? content[3] ?? content[4] ?? '', 500);
+  }
+  return '';
+}
+
+function stripTagBlock(html, tagName) {
+  const lower = html.toLowerCase();
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}>`;
+  let out = '';
+  let pos = 0;
+  let noMoreClose = false;
+  while (pos < html.length) {
+    const start = lower.indexOf(openToken, pos);
+    if (start === -1) {
+      out += html.slice(pos);
+      break;
+    }
+    const nextChar = lower[start + openToken.length];
+    if (nextChar && nextChar !== '>' && !/\s/.test(nextChar)) {
+      out += html.slice(pos, start + openToken.length);
+      pos = start + openToken.length;
+      continue;
+    }
+    out += html.slice(pos, start) + ' ';
+    const end = noMoreClose ? -1 : lower.indexOf(closeToken, start + openToken.length);
+    if (end === -1) {
+      noMoreClose = true;
+      const gt = lower.indexOf('>', start + openToken.length);
+      pos = gt === -1 ? html.length : gt + 1;
+    } else {
+      pos = end + closeToken.length;
+    }
+  }
+  return out;
 }
 
 /**
@@ -95,7 +190,7 @@ export function extractIdentity(html, baseUrl) {
   const safeHtml = String(html ?? '').slice(0, 512 * 1024); // defensive cap
 
   const rawTitle = sanitizeText(
-    safeHtml.match(/<title[^>]*>([\s\S]{0,500}?)<\/title>/i)?.[1] ?? '',
+    safeHtml.match(/<title(?:\s[^<>]{0,500})?>([\s\S]{0,500}?)<\/title>/i)?.[1] ?? '',
     200
   );
   const title = rawTitle || metaContent(safeHtml, 'property\\s*=\\s*["\']?og:title');
@@ -156,10 +251,7 @@ export function extractIdentity(html, baseUrl) {
   }
 
   const visibleText = sanitizeText(
-    safeHtml
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]*>/g, ' '),
+    stripAngleTags(stripTagBlock(stripTagBlock(safeHtml, 'script'), 'style')),
     4000
   );
 
@@ -178,32 +270,34 @@ function extractJsRedirect(html, baseUrl) {
 }
 
 function extractLinkHref(html, rel, baseUrl) {
-  const pattern = new RegExp(
-    `<link\\b[^>]*?rel\\s*=\\s*["']?${rel}["']?[^>]*?>`,
-    'i'
-  );
-  const tag = html.match(pattern)?.[0] ?? '';
-  const href = tag.match(/href\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if (!href) return '';
-  try {
-    return new URL(href[2] ?? href[3] ?? href[4] ?? '', baseUrl).href;
-  } catch {
-    return '';
+  const relRe = new RegExp(`rel\\s*=\\s*["']?${rel}["']?(?=[\\s>])`, 'i');
+  for (const tag of findTags(html, 'link')) {
+    if (!relRe.test(tag)) continue;
+    const href = tag.match(/href\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    if (!href) continue;
+    try {
+      return new URL(href[2] ?? href[3] ?? href[4] ?? '', baseUrl).href;
+    } catch {
+      return '';
+    }
   }
+  return '';
 }
 
 function extractMetaRefresh(html, baseUrl) {
-  const tag = html.match(/<meta\b[^>]*?http-equiv\s*=\s*["']?refresh["']?[^>]*>/i)?.[0];
-  if (!tag) return '';
-  const content = tag.match(/content\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  const value = content ? (content[2] ?? content[3] ?? content[4] ?? '') : '';
-  const urlMatch = value.match(/url\s*=\s*(\S+)/i);
-  if (!urlMatch) return '';
-  try {
-    return new URL(urlMatch[1].replace(/['";]+$/, ''), baseUrl).href;
-  } catch {
-    return '';
+  for (const tag of findTags(html, 'meta')) {
+    if (!/http-equiv\s*=\s*["']?refresh["']?(?=[\s>])/i.test(tag)) continue;
+    const content = tag.match(/content\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const value = content ? (content[2] ?? content[3] ?? content[4] ?? '') : '';
+    const urlMatch = value.match(/url\s*=\s*(\S+)/i);
+    if (!urlMatch) continue;
+    try {
+      return new URL(urlMatch[1].replace(/['";]+$/, ''), baseUrl).href;
+    } catch {
+      return '';
+    }
   }
+  return '';
 }
 
 function safeHost(urlLike) {

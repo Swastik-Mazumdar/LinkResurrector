@@ -19,7 +19,7 @@ import { isInfraHost } from '../util/html.js';
 import { registrableDomain } from '../util/url.js';
 
 const SHARED_CERT_INFRA_PATTERN = /(?:cloudflaressl\.com|cloudflare\.com|fastly\.net|cloudfront\.net|herokuapp\.com|netlify\.app|vercel\.app|github\.io|akamaized\.net|azurewebsites\.net|appspot\.com|incapdns\.net|impervadns\.net)$/i;
-const PUBLIC_API_USER_AGENT = 'LinkResurrector/1.2.0 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+const PUBLIC_API_USER_AGENT = 'LinkResurrector/1.2.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
 const DAY_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function stripUrlForPublicApi(rawUrl) {
@@ -105,6 +105,8 @@ function targetUrlsFromMention(mention) {
 export function createMentionsProvider({ fetcher, config }) {
   const queryCache = createTtlCache(DAY_TTL_MS, 200);
   const certCache = createTtlCache(DAY_TTL_MS, 200);
+  const inFlightQueries = new Map();
+  const inFlightCerts = new Map();
   const gate = createRateGate(config.mentions?.minIntervalMs ?? 0);
 
   const sources = [
@@ -254,37 +256,41 @@ export function createMentionsProvider({ fetcher, config }) {
       const cacheKey = `q:${String(query || '').trim().toLowerCase()}`;
       const cached = queryCache.get(cacheKey);
       if (cached) return cached;
+      if (inFlightQueries.has(cacheKey)) return inFlightQueries.get(cacheKey);
 
-      const results = [];
-      const usedProviders = [];
-      const seen = new Set();
-      await Promise.allSettled(sources.map(async (source) => {
-        let mentions;
-        try {
-          mentions = await source.search(query);
-        } catch (error) {
-          if (error?.code !== ERROR_CODES.RATE_LIMITED) throw error;
-          throw error;
-        }
-        for (const mention of mentions) {
-          for (const target of targetUrlsFromMention(mention)) {
-            const key = target.host;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            results.push({
-              url: target.url,
-              title: mention.title,
-              snippet: mention.text,
-              provider: mention.provider,
-              source: 'web_mention',
-            });
+      const pending = (async () => {
+        const results = [];
+        const usedProviders = [];
+        const seen = new Set();
+        await Promise.allSettled(sources.map(async (source) => {
+          const mentions = await source.search(query);
+          for (const mention of mentions) {
+            for (const target of targetUrlsFromMention(mention)) {
+              const key = target.host;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              results.push({
+                url: target.url,
+                title: mention.title,
+                snippet: mention.text,
+                provider: mention.provider,
+                source: 'web_mention',
+              });
+            }
           }
-        }
-        usedProviders.push(source.name);
-      }));
-      const out = { results, providers: usedProviders };
-      if (usedProviders.length > 0) queryCache.set(cacheKey, out);
-      return out;
+          usedProviders.push(source.name);
+        }));
+        const out = { results, providers: usedProviders };
+        if (usedProviders.length > 0) queryCache.set(cacheKey, out);
+        return out;
+      })();
+
+      inFlightQueries.set(cacheKey, pending);
+      try {
+        return await pending;
+      } finally {
+        inFlightQueries.delete(cacheKey);
+      }
     },
 
     /**
@@ -320,36 +326,47 @@ export function createMentionsProvider({ fetcher, config }) {
       if (!targetReg || /\.(?:example|invalid|test|localhost|local)$/i.test(targetReg)) return [];
       const cached = certCache.get(targetReg);
       if (cached) return cached;
-      try {
-        const url = `https://crt.sh/?q=${encodeURIComponent(targetReg)}&output=json`;
-        const response = await gate(() =>
-          fetcher(url, {
-            timeoutMs: Math.min(config.fetchTimeoutMs ?? 5000, 5000),
-            maxBytes: Math.min(config.maxResponseBytes ?? 2 * 1024 * 1024, 1024 * 1024),
-            headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
-          })
-        );
-        if (response.status !== 200) return [];
-        const rows = JSON.parse(String(response.body ?? '[]'));
-        if (!Array.isArray(rows)) return [];
-        const siblings = new Map();
-        for (const row of rows.slice(0, 40)) {
-          for (const rawLine of String(row?.name_value ?? '').split(/\s+/)) {
-            const cleanHost = rawLine.trim().toLowerCase().replace(/^\*\./, '');
-            if (!cleanHost || cleanHost.includes('*') || !cleanHost.includes('.')) continue;
-            if (isPlatformHost(cleanHost) || isInfraHost(cleanHost) || SHARED_CERT_INFRA_PATTERN.test(cleanHost)) continue;
-            const reg = registrableDomain(cleanHost);
-            if (!reg || reg === targetReg || siblings.has(reg)) continue;
-            siblings.set(reg, `https://${reg}/`);
+      if (inFlightCerts.has(targetReg)) return inFlightCerts.get(targetReg);
+
+      const pending = (async () => {
+        try {
+          const url = `https://crt.sh/?q=${encodeURIComponent(targetReg)}&output=json`;
+          const response = await gate(() =>
+            fetcher(url, {
+              timeoutMs: Math.min(config.fetchTimeoutMs ?? 5000, 5000),
+              maxBytes: Math.min(config.maxResponseBytes ?? 2 * 1024 * 1024, 1024 * 1024),
+              headers: { accept: 'application/json', 'user-agent': PUBLIC_API_USER_AGENT },
+            })
+          );
+          if (response.status !== 200) return [];
+          const rows = JSON.parse(String(response.body ?? '[]'));
+          if (!Array.isArray(rows)) return [];
+          const siblings = new Map();
+          for (const row of rows.slice(0, 40)) {
+            for (const rawLine of String(row?.name_value ?? '').split(/\s+/)) {
+              const cleanHost = rawLine.trim().toLowerCase().replace(/^\*\./, '');
+              if (!cleanHost || cleanHost.includes('*') || !cleanHost.includes('.')) continue;
+              if (isPlatformHost(cleanHost) || isInfraHost(cleanHost) || SHARED_CERT_INFRA_PATTERN.test(cleanHost)) continue;
+              const reg = registrableDomain(cleanHost);
+              if (!reg || reg === targetReg || siblings.has(reg)) continue;
+              siblings.set(reg, `https://${reg}/`);
+              if (siblings.size >= 4) break;
+            }
             if (siblings.size >= 4) break;
           }
-          if (siblings.size >= 4) break;
+          const out = [...siblings.values()];
+          certCache.set(targetReg, out);
+          return out;
+        } catch {
+          return [];
         }
-        const out = [...siblings.values()];
-        certCache.set(targetReg, out);
-        return out;
-      } catch {
-        return [];
+      })();
+
+      inFlightCerts.set(targetReg, pending);
+      try {
+        return await pending;
+      } finally {
+        inFlightCerts.delete(targetReg);
       }
     },
   };

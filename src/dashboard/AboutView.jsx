@@ -18,7 +18,7 @@ export default function AboutView() {
           LinkResurrector
         </h2>
         <p className="font-mono text-xs tabular-nums text-zinc-400">
-          Version 1.2.0
+          Version 1.2.1
         </p>
         <p className="pt-1 text-xs text-zinc-500">
           Autonomous link archival, migration verification, and exit navigation guard.

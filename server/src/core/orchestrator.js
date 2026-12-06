@@ -256,100 +256,104 @@ export function createOrchestrator(deps) {
         identityForNext = identityForNext ?? originalIdentity;
       }
 
-      // 2. Archived HTML evidence.
+      // 2. Archived HTML evidence (fetched concurrently for faster discovery).
       const archivedHtmlTargets = pickSnapshotTargets(snapshotsInfo.snapshots);
-      for (const snapshot of archivedHtmlTargets) {
-        if (Date.now() - startedAt > config.timeBudgetMs) {
-          limitReached = true;
-          warnings.push('Investigation stopped early while analyzing archived pages (time budget).');
-          break;
-        }
-        emit('analyzing_history', `${snapshot.timestamp} / ${snapshot.original}`);
-        let archived;
-        try {
-          archived = await wayback.fetchSnapshotContent(snapshot);
-        } catch (error) {
-          if (error?.details?.chain?.length || error?.details?.partialFinalUrl) {
-            archived = {
-              status: 302,
-              headers: {},
-              body: '',
-              chain: error.details.chain ?? [],
-              finalUrl: error.details.partialFinalUrl ?? null,
-            };
-          } else {
-            logger?.debug?.('snapshot fetch failed', { url: snapshot.original, code: error.code ?? error.message });
-            continue;
+      if (archivedHtmlTargets.length > 0 && Date.now() - startedAt <= config.timeBudgetMs) {
+        emit('analyzing_history', `${archivedHtmlTargets.length} archived snapshot(s)`);
+        const snapshotResults = await Promise.allSettled(
+          archivedHtmlTargets.map(async (snapshot) => {
+            try {
+              return { snapshot, archived: await wayback.fetchSnapshotContent(snapshot) };
+            } catch (error) {
+              if (error?.details?.chain?.length || error?.details?.partialFinalUrl) {
+                return {
+                  snapshot,
+                  archived: {
+                    status: 302,
+                    headers: {},
+                    body: '',
+                    chain: error.details.chain ?? [],
+                    finalUrl: error.details.partialFinalUrl ?? null,
+                  },
+                };
+              }
+              logger?.debug?.('snapshot fetch failed', { url: snapshot.original, code: error.code ?? error.message });
+              return { snapshot, archived: null };
+            }
+          })
+        );
+
+        for (const outcome of snapshotResults) {
+          if (outcome.status !== 'fulfilled') continue;
+          const { snapshot, archived } = outcome.value;
+          if (!archived) continue;
+
+          const waybackRedirectTarget = extractArchivedRedirect(archived);
+          if (
+            waybackRedirectTarget &&
+            registrableDomain(hostOf(waybackRedirectTarget)) !== currentRegistrable &&
+            !isInfraHost(hostOf(waybackRedirectTarget))
+          ) {
+            evidenceForCurrent.push({
+              type: 'verified_redirect',
+              detail: `Wayback snapshot ${snapshot.timestamp} redirected to ${hostOf(waybackRedirectTarget)}`,
+            });
+            addCandidate(candidates, {
+              url: waybackRedirectTarget,
+              source: 'verified_redirect',
+              context: `Wayback archived redirect in ${snapshot.timestamp}`,
+            });
           }
-        }
-        if (!archived) continue;
 
-        const waybackRedirectTarget = extractArchivedRedirect(archived);
-        if (
-          waybackRedirectTarget &&
-          registrableDomain(hostOf(waybackRedirectTarget)) !== currentRegistrable &&
-          !isInfraHost(hostOf(waybackRedirectTarget))
-        ) {
-          evidenceForCurrent.push({
-            type: 'verified_redirect',
-            detail: `Wayback snapshot ${snapshot.timestamp} redirected to ${hostOf(waybackRedirectTarget)}`,
-          });
-          addCandidate(candidates, {
-            url: waybackRedirectTarget,
-            source: 'verified_redirect',
-            context: `Wayback archived redirect in ${snapshot.timestamp}`,
-          });
-        }
+          if (!archived.body) continue;
 
-        if (!archived.body) continue;
-
-        const extracted = extractEvidence(archived.body, normalizeArchivedUrl(snapshot.original), {});
-        if (
-          generation === 0 &&
-          !originalIdentity &&
-          extracted.identity?.title &&
-          !isErrorOrPlaceholderTitle(extracted.identity.title)
-        ) {
-          originalIdentity = extracted.identity;
-          identityForNext = originalIdentity;
-        }
-        if (options._context && extracted.candidates?.length) {
-          for (const c of extracted.candidates.slice(0, 4)) {
-            if (c.context) options._context.snippets.push(c.context);
+          const extracted = extractEvidence(archived.body, normalizeArchivedUrl(snapshot.original), {});
+          if (
+            generation === 0 &&
+            !originalIdentity &&
+            extracted.identity?.title &&
+            !isErrorOrPlaceholderTitle(extracted.identity.title)
+          ) {
+            originalIdentity = extracted.identity;
+            identityForNext = originalIdentity;
           }
-        }
-
-        for (const candidate of extracted.candidates) {
-          // When the original is alive and redirects elsewhere, the live
-          // redirect target is where the site is now. Links mined out of
-          // decade-old snapshots usually point at former partners (e.g. an
-          // archived espncricinfo.com page linking to espn.co.uk) and were
-          // being reported as the successor; they must never outrank the
-          // current destination.
-          if (liveRedirectDomain && registrableDomain(hostOf(candidate.url)) !== liveRedirectDomain) {
-            continue;
+          if (options._context && extracted.candidates?.length) {
+            for (const c of extracted.candidates.slice(0, 4)) {
+              if (c.context) options._context.snippets.push(c.context);
+            }
           }
-          const evidenceType = sourceToEvidenceType(candidate.source);
-          evidenceForCurrent.push({ type: evidenceType, detail: `found in ${snapshot.timestamp} snapshot` });
-          addCandidate(candidates, candidate);
+
+          for (const candidate of extracted.candidates) {
+            if (liveRedirectDomain && registrableDomain(hostOf(candidate.url)) !== liveRedirectDomain) {
+              continue;
+            }
+            const evidenceType = sourceToEvidenceType(candidate.source);
+            evidenceForCurrent.push({ type: evidenceType, detail: `found in ${snapshot.timestamp} snapshot` });
+            addCandidate(candidates, candidate);
+          }
         }
       }
 
-      // 3. Search-based discovery (Phase 7) — only when a provider is configured.
-      //    When neither the live page nor the archive produced an identity,
-      //    a user-supplied title hint (e.g. the vault link's title) is used.
+      // 3 & 4. Search-based discovery + Public web mentions (executed concurrently).
       if (identityForNext == null && options.titleHint) {
         identityForNext = { title: String(options.titleHint), description: '' };
         originalIdentity = originalIdentity ?? identityForNext;
       }
-      if (search.coverage === 'full') {
-        const searchIdentity = identityForNext ?? { title: '', description: '' };
-        const queries = search.buildQueries(searchIdentity);
-        if (queries.length > 0) {
-          emit('extracting_evidence', 'querying search providers');
-          for (const query of queries) {
-            try {
-              const searchResult = await search.search(query);
+
+      const runSearchTask = async () => {
+        if (search.coverage === 'full') {
+          const searchIdentity = identityForNext ?? { title: '', description: '' };
+          const queries = search.buildQueries(searchIdentity);
+          if (queries.length > 0) {
+            emit('extracting_evidence', 'querying search providers');
+            const outcomes = await Promise.allSettled(queries.map((query) => search.search(query)));
+            outcomes.forEach((outcome, idx) => {
+              const query = queries[idx];
+              if (outcome.status !== 'fulfilled') {
+                warnings.push(`Search provider error: ${outcome.reason?.message ?? outcome.reason}`);
+                return;
+              }
+              const searchResult = outcome.value;
               for (const item of searchResult.results ?? []) {
                 if (!search.isPromisingResultHost(item)) continue;
                 if (registrableDomain(hostOf(item.url)) === currentRegistrable) continue;
@@ -363,19 +367,15 @@ export function createOrchestrator(deps) {
                   detail: `search hit for "${query}"`,
                 });
               }
-            } catch (error) {
-              warnings.push(`Search provider error: ${error.message}`);
-            }
+            });
           }
+        } else if (search.coverage === 'reduced' && generation === 0) {
+          warnings.push('No search-provider credentials configured — discovery coverage is reduced (Wayback + redirects only).');
         }
-      } else if (search.coverage === 'reduced' && generation === 0) {
-        warnings.push('No search-provider credentials configured — discovery coverage is reduced (Wayback + redirects only).');
-      }
+      };
 
-      // 4. Public web mentions (forums + open web + DuckDuckGo HTML + Wikipedia) — key-free.
-      //    A forum post or search result saying "X moved to Y" is real-world evidence;
-      //    every target still has to pass the same verification + identity gates.
-      if (mentions && Date.now() - startedAt < config.timeBudgetMs) {
+      const runMentionsTask = async () => {
+        if (!mentions || Date.now() - startedAt >= config.timeBudgetMs) return;
         const mentionQueries = mentions.buildQueries(identityForNext, currentUrl);
         const runCertSiblings =
           typeof mentions.lookupCertSiblings === 'function' && generation === 0;
@@ -423,7 +423,9 @@ export function createOrchestrator(deps) {
             });
           }
         }
-      }
+      };
+
+      await Promise.all([runSearchTask(), runMentionsTask()]);
 
       // 6. Verified same-brand alternate TLD probing (strictly gated on historical title)
       if (

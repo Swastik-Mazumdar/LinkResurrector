@@ -3,31 +3,64 @@
 import { createEngine, config } from './src/engine.js';
 import { createLogger } from './src/logger.js';
 import { createNativeDecoder, encodeNativeMessage } from './src/nativeProtocol.js';
-import { appendFileSync } from 'node:fs';
-import { open, stat, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { closeSync, constants, mkdirSync, openSync, writeSync } from 'node:fs';
+import { open, readFile, stat, unlink } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const logger = createLogger('native-host');
 let activeRecovery = false;
 let inputFailed = false;
 const engine = createEngine();
-// LR_LOCK_PATH exists for deterministic testing; production uses the
-// per-user tmpdir lock so concurrent helpers on one machine cooperate.
+
+function getPrivateRuntimeDir() {
+  const home = homedir();
+  const base =
+    process.platform === 'darwin'
+      ? join(home, 'Library', 'Application Support', 'LinkResurrector')
+      : process.platform === 'win32'
+        ? join(process.env.LOCALAPPDATA || home, 'LinkResurrector')
+        : process.env.XDG_RUNTIME_DIR
+          ? join(process.env.XDG_RUNTIME_DIR, 'linkresurrector')
+          : join(home, '.local', 'share', 'linkresurrector');
+  try {
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    return base;
+  } catch {
+    return tmpdir();
+  }
+}
+
+// LR_LOCK_PATH exists for deterministic testing; production uses a
+// user-private runtime directory so shared /tmp cannot be pre-created.
 const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
+const privateDir = getPrivateRuntimeDir();
 const lockPath = process.env.LR_LOCK_PATH
-  ?? join(tmpdir(), `linkresurrector-${uid}.lock`);
+  ?? join(privateDir, `linkresurrector-${uid}.lock`);
 
 /**
  * Content-free diagnostics: timestamps, PIDs and event kinds only — never
  * URLs or recovered data. Chrome discards the helper's stderr, so this
  * append-only log is the only way to see whether/why the process died.
  */
-const diagPath = join(tmpdir(), `linkresurrector-helper-diag-${uid}.log`);
+const diagPath = join(privateDir, `linkresurrector-helper-diag-${uid}.log`);
 function diag(event, fields = {}) {
+  let fd = null;
   try {
-    appendFileSync(diagPath, `${JSON.stringify({ ts: new Date().toISOString(), event, pid: process.pid, ...fields })}\n`);
+    const flags =
+      constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_APPEND |
+      (constants.O_NOFOLLOW ?? 0);
+    fd = openSync(diagPath, flags, 0o600);
+    writeSync(fd, `${JSON.stringify({ ts: new Date().toISOString(), event, pid: process.pid, ...fields })}\n`);
   } catch { /* diagnostics must never break the host */ }
+  finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+  }
 }
 diag('launch', { node: process.versions.node });
 process.on('uncaughtException', (error) => {
@@ -61,7 +94,7 @@ async function handle(message) {
   diag('request', { type: message?.type ?? null });
   try {
     if (message.type === 'health') {
-      send({ requestId, type: 'done', result: { ok: true, version: '1.2.0', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
+      send({ requestId, type: 'done', result: { ok: true, version: '1.2.1', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
       return;
     }
     const url = validUrl(message.url);
@@ -114,16 +147,22 @@ async function handle(message) {
 }
 
 async function acquireRecoveryLock() {
+  const token = randomUUID();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const handle = await open(lockPath, 'wx', 0o600);
-      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: Date.now(), token }));
       await handle.close();
-      return async () => { try { await unlink(lockPath); } catch { /* already removed */ } };
+      return async () => {
+        try {
+          const current = JSON.parse(await readFile(lockPath, 'utf8'));
+          if (current?.token === token) await unlink(lockPath);
+        } catch { /* already removed or replaced */ }
+      };
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        const [raw, info] = await Promise.all([import('node:fs/promises').then((fs) => fs.readFile(lockPath, 'utf8')), stat(lockPath)]);
+        const [raw, info] = await Promise.all([readFile(lockPath, 'utf8'), stat(lockPath)]);
         let record = null;
         try { record = JSON.parse(raw); } catch { /* corrupt record */ }
         let alive = false;
@@ -135,6 +174,9 @@ async function acquireRecoveryLock() {
         // a corrupt record gets the safety window.
         if (alive && Date.now() - (record?.startedAt ?? 0) < 120_000) return null;
         if (!record && Date.now() - info.mtimeMs < 5 * 60_000) return null;
+        // Re-verify inode/dev before unlinking to close the stale-lock TOCTOU window.
+        const currentInfo = await stat(lockPath);
+        if (currentInfo.ino !== info.ino || currentInfo.dev !== info.dev) continue;
         await unlink(lockPath);
       } catch (inspectError) {
         if (inspectError.code === 'ENOENT') continue;

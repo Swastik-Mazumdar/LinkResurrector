@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LinkResurrector",
-  "version": "1.2.0",
-  "version_name": "1.2.0",
+  "version": "1.2.1",
+  "version_name": "1.2.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA19lkxOJdnD0DlebyPvU0N40Fcd8IpDr+RWi0NGUQYFAroYxvSCsRfkilaQncZgFPVLllCYBRWK+kZHApra8QsOy2Mh+WgdxyERGg6UcVpgLB72Nv8/NS1c0/dYDyljVXdN9EGUt3tQOXUQnxGPWrO+NTEJcU4y1zPO4fkrn84l1tLpWq15NAw2AlVID7jxRoMN3aknPkW6tkjI53eVAZLQkA6loSt9Tlr97+d7TH1VGdkBn+cPNeBfxggGHqy9I1bmPQQWxANl+vK3+sAO4CqQqfbTIyHU3PMDGf1UH4qPF4Em4Klasm3qrfz08u9ANm7S+4dCa7ruUCkvCUu7hxeQIDAQAB",
   "description": "Save, monitor and resurrect your links. Detect dead 404s, auto-categorize bookmarks, and recover moved sites.",
   "minimum_chrome_version": "102",
@@ -24,5 +24,8 @@
     "open_in_tab": true
   },
   "permissions": ["storage", "alarms", "activeTab", "nativeMessaging", "webRequest"],
-  "host_permissions": ["http://*/*", "https://*/*"]
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'"
+  }
 }
