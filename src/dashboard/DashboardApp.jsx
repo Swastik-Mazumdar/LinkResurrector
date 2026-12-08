@@ -8,7 +8,7 @@ import ResurrectorView from './ResurrectorView.jsx';
 import SettingsView from './SettingsView.jsx';
 import Toast from '../components/Toast.jsx';
 import Icon from '../components/Icon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import LeaveWarningModal from '../components/LeaveWarningModal.jsx';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import {
@@ -256,7 +256,7 @@ export default function DashboardApp() {
         />
       </div>
 
-      {/* Compact mobile liquid-glass navigation bar */}
+      {/* Compact mobile Glass UI navigation bar */}
       <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2.5 backdrop-blur-xl md:hidden">
         <Logo size="sm" showWordmark={false} />
         <nav aria-label="Mobile dashboard navigation" className="flex items-center gap-1 overflow-x-auto">
@@ -283,8 +283,8 @@ export default function DashboardApp() {
 
       <main className="relative z-10 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl px-5 py-6 md:px-8 md:py-7">
-          {/* Liquid-glass top command header */}
-          <LiquidSurface as="header" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-3.5">
+          {/* Glass UI top command header */}
+          <GlassSurface as="header" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-3.5">
             <div>
               <h1 className="text-[19px] font-semibold tracking-[-0.025em] text-white">
                 {meta.title}
@@ -323,7 +323,7 @@ export default function DashboardApp() {
                 </button>
               </div>
             )}
-          </LiquidSurface>
+          </GlassSurface>
 
           {/* Smooth content transition */}
           <AnimatePresence mode="wait">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import Toggle from '../components/Toggle.jsx';
 import {
   clearWallpaper,
@@ -180,7 +180,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
   return (
     <div className="space-y-4 pb-8">
       {/* Row 1: Predefined Themes */}
-      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
+      <GlassSurface as="section" className="space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-[13.5px] font-semibold text-white">Predefined Themes</h2>
@@ -234,10 +234,10 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             );
           })}
         </div>
-      </LiquidSurface>
+      </GlassSurface>
 
       {/* Row 2: Wallpaper */}
-      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
+      <GlassSurface as="section" className="space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-[13px] font-semibold text-white">Wallpaper</h2>
@@ -324,10 +324,10 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             </div>
           </div>
         )}
-      </LiquidSurface>
+      </GlassSurface>
 
       {/* Row 3: Trusted Whitelist */}
-      <LiquidSurface as="section" className="space-y-3.5 rounded-2xl p-5">
+      <GlassSurface as="section" className="space-y-3.5 rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5">
@@ -443,10 +443,10 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             </div>
           </div>
         )}
-      </LiquidSurface>
+      </GlassSurface>
 
       {/* Row 4: Auto-Check Cadence */}
-      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
+      <GlassSurface as="section" className="space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[13.5px] font-semibold text-white">Auto-Check Cadence</h2>
@@ -480,7 +480,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             );
           })}
         </div>
-      </LiquidSurface>
+      </GlassSurface>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import LiquidSurface from './LiquidSurface.jsx';
+import GlassSurface from './GlassSurface.jsx';
 
 export default function StatCard({ label, value, hint, sub, tone = 'default', active = false, onClick }) {
   const caption = hint ?? sub;
@@ -34,11 +34,11 @@ export default function StatCard({ label, value, hint, sub, tone = 'default', ac
 
   if (onClick) {
     return (
-      <LiquidSurface as="button" type="button" tilt onClick={onClick} className={baseClass}>
+      <GlassSurface as="button" type="button" tilt onClick={onClick} className={baseClass}>
         {content}
-      </LiquidSurface>
+      </GlassSurface>
     );
   }
 
-  return <LiquidSurface tilt className={baseClass}>{content}</LiquidSurface>;
+  return <GlassSurface tilt className={baseClass}>{content}</GlassSurface>;
 }

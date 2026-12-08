@@ -6,7 +6,7 @@ import Toggle from '../components/Toggle.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import Toast from '../components/Toast.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import LeaveWarningModal from '../components/LeaveWarningModal.jsx';
 import {
   addLink,
@@ -243,7 +243,7 @@ export default function PopupApp() {
         </div>
       )}
 
-      <LiquidSurface className="relative z-10 flex flex-col gap-3 border-0 p-3.5">
+      <GlassSurface className="relative z-10 flex flex-col gap-3 border-0 p-3.5">
         {/* Top utility header with inline monitoring switch */}
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
           <div className="flex items-center gap-2.5">
@@ -496,7 +496,7 @@ export default function PopupApp() {
         />
 
         <Toast toast={toast} />
-      </LiquidSurface>
+      </GlassSurface>
     </div>
     </MotionConfig>
   );

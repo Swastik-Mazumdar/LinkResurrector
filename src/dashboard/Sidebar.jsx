@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import Logo from '../components/Logo.jsx';
 import Icon from '../components/Icon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import { AUTO_SYNC_LABEL } from '../services/linkService.js';
 
 export const NAV_ITEMS = [
@@ -32,7 +32,7 @@ export default function Sidebar({
       transition={SPRING_RAIL}
       className="m-3 mr-0 hidden shrink-0 md:flex"
     >
-      <LiquidSurface
+      <GlassSurface
         as="aside"
         className="lr-rail flex h-full w-full flex-col rounded-2xl px-3 py-4"
       >
@@ -148,7 +148,7 @@ export default function Sidebar({
             </div>
           </div>
         )}
-      </LiquidSurface>
+      </GlassSurface>
     </motion.div>
   );
 }

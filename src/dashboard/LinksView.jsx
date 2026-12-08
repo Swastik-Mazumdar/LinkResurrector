@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
 import StatCard from '../components/StatCard.jsx';
 import SearchBar from '../components/SearchBar.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import LinkTable from './LinkTable.jsx';
 import { countByStatus, domainOf, timeAgo } from '../lib/format.js';
 import { LINK_CATEGORIES } from '../services/linkService.js';
@@ -220,7 +220,7 @@ export default function LinksView({
             }}
             className="cursor-pointer lg:col-span-5"
           >
-            <LiquidSurface tilt className="flex h-full flex-col justify-between rounded-2xl p-5">
+            <GlassSurface tilt className="flex h-full flex-col justify-between rounded-2xl p-5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-[13.5px] font-semibold text-white">Vault Integrity</h2>
@@ -300,7 +300,7 @@ export default function LinksView({
                 </div>
               )}
             </div>
-            </LiquidSurface>
+            </GlassSurface>
           </motion.div>
 
           {/* Right Telemetry Stack: 2x2 Interactive Metric Matrix */}
@@ -374,7 +374,7 @@ export default function LinksView({
       </div>
 
       {visible.length === 0 ? (
-        <LiquidSurface className="flex flex-col items-center justify-center rounded-2xl py-14 text-center">
+        <GlassSurface className="flex flex-col items-center justify-center rounded-2xl py-14 text-center">
           <div className="lr-glass-subtle flex h-11 w-11 items-center justify-center rounded-2xl">
             <Icon name={filter === 'dead' ? 'shield' : 'link'} className="h-5 w-5 text-zinc-300" />
           </div>
@@ -395,7 +395,7 @@ export default function LinksView({
               Investigate a URL
             </button>
           )}
-        </LiquidSurface>
+        </GlassSurface>
       ) : (
         <div className="space-y-6">
           {groupedByCategory.map(([category, groupLinks]) => (

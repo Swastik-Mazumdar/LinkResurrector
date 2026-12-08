@@ -193,7 +193,7 @@ html.theme-light .group:hover .group-hover\:text-zinc-300 {
    --lr-wallpaper-dim so text is always crisp, while panels stay clear/glassy.
    ============================================================================ */
 /* ============================================================================
-   Liquid Glass Surfaces & Depth System
+   Glass UI Surfaces & Depth System
    ============================================================================ */
 .lr-glass {
   background-color: rgb(var(--lr-surface-rgb) / 0.64);

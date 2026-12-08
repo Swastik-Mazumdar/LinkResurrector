@@ -1,9 +1,9 @@
 /**
- * Lightweight Apple-inspired Liquid Glass container.
+ * Lightweight Glass UI container.
  * Uses hardware-composited CSS backdrop blur and crisp specular rims
  * without continuous pointermove DOM mutations or heavy SVG shaders.
  */
-export default function LiquidSurface({
+export default function GlassSurface({
   as: Component = 'div',
   tilt = false,
   className = '',

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import { shortenUrl, timeAgo } from '../lib/format.js';
 import { LINK_CATEGORIES, normalizeWhitelistUrl } from '../services/linkService.js';
 
@@ -24,7 +24,7 @@ const NO_COPY_HANDLERS = {
  */
 export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExternal }) {
   return (
-    <LiquidSurface className="overflow-x-auto rounded-2xl">
+    <GlassSurface className="overflow-x-auto rounded-2xl">
       <table className="w-full text-left text-[13px]">
         <thead>
           <tr className="border-b border-white/[0.08] bg-white/[0.02] text-[11px] font-medium text-zinc-400">
@@ -204,6 +204,6 @@ export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExt
           </AnimatePresence>
         </tbody>
       </table>
-    </LiquidSurface>
+    </GlassSurface>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
-import LiquidSurface from '../components/LiquidSurface.jsx';
+import GlassSurface from '../components/GlassSurface.jsx';
 import { resurrectUrl } from '../services/backend.js';
 import {
   addLink,
@@ -91,7 +91,7 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
 
   return (
     <div className="space-y-6">
-      <LiquidSurface
+      <GlassSurface
         as="form"
         onSubmit={handleSubmit}
         className="space-y-3 rounded-2xl p-5"
@@ -130,7 +130,7 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
             {working ? 'Investigating…' : 'Resurrect URL'}
           </button>
         </div>
-      </LiquidSurface>
+      </GlassSurface>
 
       {/* Unified Box: Full-Border Loading Screen → Smooth Transition to Result */}
       {(working || error || result) && (() => {
@@ -154,7 +154,7 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
             transition={{ duration: 0.25, ease: EASE }}
             className="rounded-2xl"
           >
-            <LiquidSurface
+            <GlassSurface
               className={`relative flex min-h-[calc(100vh-230px)] flex-col justify-center overflow-hidden rounded-2xl border p-8 !shadow-none transition-colors duration-500 sm:p-10 ${statusTone}`}
             >
               {/* Full-Perimeter Animated Border Loader */}
@@ -374,7 +374,7 @@ export default function ResurrectorView({ onSaved, onOpenExternal }) {
                   </motion.div>
                 )}
               </AnimatePresence>
-            </LiquidSurface>
+            </GlassSurface>
           </motion.section>
         );
       })()}

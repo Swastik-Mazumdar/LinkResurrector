@@ -1,15 +1,15 @@
 /**
- * Shared SVG optical displacement filter for real Liquid Glass refraction.
+ * Shared SVG optical displacement filter for Glass UI refraction.
  * Renders once at the root of DashboardApp and PopupApp.
  */
-export default function LiquidGlassDefs() {
+export default function GlassDefs() {
   return (
     <svg
       aria-hidden="true"
       style={{ position: 'fixed', width: 0, height: 0, pointerEvents: 'none' }}
     >
       <defs>
-        <filter id="lr-liquid-refract" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+        <filter id="lr-glass-refract" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
           <feTurbulence
             type="fractalNoise"
             baseFrequency="0.011 0.014"

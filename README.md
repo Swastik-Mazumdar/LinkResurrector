@@ -33,8 +33,8 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 
 ## 1. What's New in v1.3.0
 
-- **Liquid Glass Interface, Expanded Vault Integrity & Delete Confirmation (`LiquidSurface.jsx`, `LinksView.jsx`, `ResurrectorView.jsx`, `DeleteConfirmModal.jsx`):**
-  - Hardware-composited Apple-inspired Liquid Glass surfaces with a collapsible sidebar, expanded full-viewport **Vault Integrity** statistics modal, and a delete confirmation modal for saved links.
+- **Glass UI Interface, Expanded Vault Integrity & Delete Confirmation (`GlassSurface.jsx`, `LinksView.jsx`, `ResurrectorView.jsx`, `DeleteConfirmModal.jsx`):**
+  - Hardware-composited Glass UI surfaces with a collapsible sidebar, expanded full-viewport **Vault Integrity** statistics modal, and a delete confirmation modal for saved links.
   - Redesigned **Resurrector** view with a full-height perimeter border loading screen that transitions smoothly into large-format **Exists**, **Migrated**, or **Shut down** results.
 - **Throttled & Low-Heat "Check All Now" Sweep (`linkService.js`, `browserEngine.js`, `DashboardApp.jsx`):**
   - Batched sweep (`concurrency = 2`, `200ms` pause between batches) with a single-flight lock and batched `chrome.storage` / UI updates.
