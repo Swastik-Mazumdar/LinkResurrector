@@ -123,19 +123,20 @@ test('v1.2.1 [SECURITY]: manifest CSP, API security headers, and nested prototyp
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   try {
-    const health = await fetch(`${baseUrl}/api/health`);
+    const authHeaders = { authorization: `Bearer ${server.authToken}` };
+    const health = await fetch(`${baseUrl}/api/health`, { headers: authHeaders });
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(health.headers.get('x-frame-options'), 'DENY');
     assert.equal(health.headers.get('referrer-policy'), 'no-referrer');
     assert.equal(health.headers.get('cache-control'), 'no-store');
     const healthJson = await health.json();
-    assert.equal(healthJson.version, '1.2.1');
+    assert.equal(healthJson.version, '1.3.0');
 
     // Nested prototype pollution key is rejected
     const nestedPoison = await fetch(`${baseUrl}/api/resurrect`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...authHeaders },
       body: '{"url":"https://example.com/","meta":{"__proto__":{"polluted":true}}}',
     });
     assert.equal(nestedPoison.status, 400);
@@ -180,4 +181,90 @@ test('v1.2.1 [SECURITY-FIXES]: trailing-dot SSRF blocked in browserEngine and Re
   extractIdentity('<title'.repeat(87381) + '>', 'https://example.test/');
   const elapsed = Date.now() - start;
   assert.ok(elapsed < 500, `Expected linear-time HTML parsing (<500ms), got ${elapsed}ms`);
+});
+
+test('v1.3.0 [CHECK-ALL]: lightweightProbeUrl HEAD->GET fallback and checkAllLinks batched sweep', async () => {
+  const { lightweightProbeUrl } = await import('../src/services/browserEngine.js');
+
+  const methods = [];
+  const res403Fallback = await lightweightProbeUrl('https://cloudflare.example.test/', {
+    _resolveHostIps: async () => ['93.184.216.34'],
+    _fetch: async (_url, init) => {
+      methods.push(init.method);
+      assert.equal(init.redirect, 'manual');
+      if (init.method === 'HEAD') return new Response(null, { status: 403 });
+      return { status: 200, ok: true, url: 'https://final-dest.example.test/', body: { cancel: async () => {} } };
+    },
+  });
+  assert.deepEqual(methods, ['HEAD', 'GET']);
+  assert.equal(res403Fallback.ok, true);
+  assert.equal(res403Fallback.crossDomainRedirect, true);
+  assert.equal(res403Fallback.finalUrl, 'https://final-dest.example.test/');
+
+  // Hop-by-hop SSRF redirect to loopback is blocked before fetching loopback
+  let fetchedLoopback = false;
+  const ssrfRedir = await lightweightProbeUrl('https://redir.example.test/', {
+    _resolveHostIps: async () => ['93.184.216.34'],
+    _fetch: async (url) => {
+      if (url.includes('127.0.0.1')) {
+        fetchedLoopback = true;
+        return new Response('secret');
+      }
+      return {
+        status: 302,
+        ok: false,
+        url,
+        headers: new Headers({ location: 'http://127.0.0.1:8787/api/health' }),
+        body: { cancel: async () => {} },
+      };
+    },
+  });
+  assert.equal(fetchedLoopback, false);
+  assert.equal(ssrfRedir.ok, false);
+  assert.equal(ssrfRedir.errorCode, 'SECURITY_BLOCKED');
+
+  // End-to-end checkAllLinks batch sweep with mocked storage & fetch
+  const store = {
+    lr_links: [
+      { id: 'l1', url: 'https://live1.example.test/', title: 'Live 1', status: 'dead', addedAt: Date.now() },
+      { id: 'l2', url: 'https://live2.example.test/', title: 'Live 2', status: 'dead', addedAt: Date.now() },
+      { id: 'l3', url: 'https://live3.example.test/', title: 'Live 3', status: 'dead', addedAt: Date.now() },
+    ],
+  };
+  const prevChrome = globalThis.chrome;
+  const prevFetch = globalThis.fetch;
+  let storageWrites = 0;
+  globalThis.chrome = {
+    storage: {
+      local: {
+        get: (k, cb) => {
+          const res = typeof k === 'string' ? { [k]: store[k] } : { ...store };
+          if (typeof cb === 'function') cb(res);
+          return Promise.resolve(res);
+        },
+        set: (obj, cb) => {
+          if ('lr_links' in obj) storageWrites += 1;
+          Object.assign(store, obj);
+          if (typeof cb === 'function') cb();
+          return Promise.resolve();
+        },
+      },
+    },
+  };
+  globalThis.fetch = async (url, init) => {
+    assert.equal(init.redirect, 'manual');
+    return { status: 200, ok: true, url, body: { cancel: async () => {} } };
+  };
+  try {
+    const { checkAllLinks } = await import('../src/services/linkService.js?check-all-test');
+    let batchCallbacks = 0;
+    const result = await checkAllLinks({ concurrency: 2, onBatchUpdate: () => { batchCallbacks += 1; } });
+    assert.equal(result.length, 3);
+    assert.ok(result.every((l) => l.status === 'active'));
+    assert.equal(batchCallbacks, 2, '3 links with batchSize 2 must emit 2 batch updates');
+    assert.equal(storageWrites, 2, '3 links with batchSize 2 must perform 2 batched storage writes');
+  } finally {
+    globalThis.chrome = prevChrome;
+    globalThis.fetch = prevFetch;
+  }
 });

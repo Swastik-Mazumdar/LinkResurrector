@@ -12,11 +12,53 @@ import { getBrowserEngine } from './browserEngine.js';
 
 export const NATIVE_HOST_NAME = 'com.linkresurrector.native';
 export const DAEMON_BASE_URL = 'http://127.0.0.1:8787';
-const ENGINE_VERSION = '1.2.1';
+const ENGINE_VERSION = '1.3.0';
 const REQUEST_TIMEOUT_MS = 180_000;
 
+const DAEMON_TOKEN_SESSION_KEY = 'lr_daemon_token';
 let daemonDownUntil = 0;
 let cachedNativeCurrent = null;
+let cachedDaemonToken = null;
+
+async function storeDaemonToken(token) {
+  if (typeof token !== 'string' || !token) return;
+  cachedDaemonToken = token;
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.session?.set) {
+      await chrome.storage.session.set({ [DAEMON_TOKEN_SESSION_KEY]: token });
+    }
+  } catch {}
+}
+
+async function clearDaemonToken() {
+  cachedDaemonToken = null;
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.session?.remove) {
+      await chrome.storage.session.remove(DAEMON_TOKEN_SESSION_KEY);
+    }
+  } catch {}
+}
+
+async function getDaemonToken() {
+  if (cachedDaemonToken) return cachedDaemonToken;
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.session?.get) {
+      const stored = await chrome.storage.session.get(DAEMON_TOKEN_SESSION_KEY);
+      if (typeof stored?.[DAEMON_TOKEN_SESSION_KEY] === 'string' && stored[DAEMON_TOKEN_SESSION_KEY]) {
+        cachedDaemonToken = stored[DAEMON_TOKEN_SESSION_KEY];
+        return cachedDaemonToken;
+      }
+    }
+  } catch {}
+  try {
+    const res = await requestNative('daemon_token');
+    if (typeof res?.daemonToken === 'string' && res.daemonToken) {
+      await storeDaemonToken(res.daemonToken);
+      return res.daemonToken;
+    }
+  } catch {}
+  return null;
+}
 
 function isRealExtensionContext() {
   return typeof chrome !== 'undefined' && typeof chrome?.runtime?.id === 'string' && chrome.runtime.id.length > 0;
@@ -27,6 +69,9 @@ async function isNativeCurrent() {
   if (cachedNativeCurrent !== null) return cachedNativeCurrent;
   try {
     const h = await requestNative('health');
+    if (typeof h?.daemonToken === 'string' && h.daemonToken) {
+      await storeDaemonToken(h.daemonToken);
+    }
     cachedNativeCurrent = Boolean(h?.ok && h?.version === ENGINE_VERSION);
   } catch {
     cachedNativeCurrent = false;
@@ -174,10 +219,19 @@ function isFallbackEligible(error) {
 }
 
 async function daemonHealth() {
+  const token = await getDaemonToken();
+  if (!token) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 350);
   try {
-    const res = await fetch(`${DAEMON_BASE_URL}/api/health`, { signal: controller.signal });
+    const res = await fetch(`${DAEMON_BASE_URL}/api/health`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    if (res.status === 401) {
+      await clearDaemonToken();
+      return null;
+    }
     if (!res.ok) return null;
     return await res.json();
   } finally {
@@ -186,13 +240,22 @@ async function daemonHealth() {
 }
 
 async function daemonPost(path, body) {
+  const token = await getDaemonToken();
+  if (!token) {
+    const unavailable = new Error('Local recovery daemon session token is unavailable.');
+    unavailable.code = 'DAEMON_UNAVAILABLE';
+    throw unavailable;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   let res;
   try {
     res = await fetch(`${DAEMON_BASE_URL}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -203,6 +266,13 @@ async function daemonPost(path, body) {
     throw unavailable;
   } finally {
     clearTimeout(timer);
+  }
+
+  if (res.status === 401) {
+    await clearDaemonToken();
+    const unavailable = new Error('Local recovery daemon session token rejected.');
+    unavailable.code = 'DAEMON_UNAVAILABLE';
+    throw unavailable;
   }
 
   const data = await res.json().catch(() => ({}));
@@ -223,8 +293,10 @@ async function daemonRecover(url, { onProgress, titleHint }) {
     throw err;
   }
 
+  const token = await getDaemonToken();
+  const authHeaders = token ? { authorization: `Bearer ${token}` } : {};
   const sseRes = await fetch(`${DAEMON_BASE_URL}/api/resurrect/${encodeURIComponent(jobId)}/events`, {
-    headers: { accept: 'text/event-stream' },
+    headers: { accept: 'text/event-stream', ...authHeaders },
   });
 
   if (sseRes.ok && sseRes.body?.getReader) {
@@ -263,7 +335,9 @@ async function daemonRecover(url, { onProgress, titleHint }) {
   // Polling fallback if streaming body wasn't readable
   const deadline = Date.now() + REQUEST_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const res = await fetch(`${DAEMON_BASE_URL}/api/resurrect/${encodeURIComponent(jobId)}`);
+    const res = await fetch(`${DAEMON_BASE_URL}/api/resurrect/${encodeURIComponent(jobId)}`, {
+      headers: authHeaders,
+    });
     const job = await res.json();
     if (job.status === 'completed' && job.result) return job.result;
     if (job.status === 'failed') {

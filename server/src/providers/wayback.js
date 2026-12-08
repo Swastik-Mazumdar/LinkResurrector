@@ -10,7 +10,7 @@ import { LrError, ERROR_CODES } from '../util/errors.js';
 import { createTtlCache, createRateGate } from '../util/cache.js';
 
 const CDX_FIELDS = 'timestamp,original,statuscode,mimetype,digest,length';
-const WAYBACK_USER_AGENT = 'LinkResurrector/1.2.1 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
+const WAYBACK_USER_AGENT = 'LinkResurrector/1.3.0 (+https://github.com/Swastik-Mazumdar/LinkResurrector)';
 
 function sanitizeUrlForArchive(rawUrl) {
   try {

@@ -35,15 +35,15 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: EASE }}
           onClick={onCancel}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md"
         >
           <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.99 }}
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.99 }}
+            exit={{ opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: 0.2, ease: EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full rounded-lg border border-white/15 bg-panel shadow-modal ${
+            className={`lr-glass w-full rounded-xl shadow-modal ${
               compact ? 'max-w-[368px] p-4' : 'max-w-[440px] p-5'
             }`}
           >
@@ -64,13 +64,13 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
               </div>
             </div>
 
-            <div className="mt-3.5 rounded-md border border-white/[0.08] bg-obsidian px-3 py-2">
+            <div className="lr-glass-subtle mt-3.5 rounded-lg px-3 py-2.5">
               <div className="font-mono text-[11.5px] leading-relaxed text-zinc-200 break-all select-all">
                 {validTarget ? safeTarget : 'Blocked unsafe URL'}
               </div>
             </div>
 
-            <p className="mt-2.5 text-[11px] text-zinc-500">
+            <p className="mt-2.5 text-[11px] text-zinc-400">
               Saved links added to your Settings whitelist open directly without this confirmation.
             </p>
 
@@ -78,7 +78,7 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
               <button
                 type="button"
                 onClick={onCancel}
-                className="rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.04] hover:text-white"
+                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all duration-150 hover:border-white/20 hover:bg-white/[0.06] hover:text-white active:scale-[0.97]"
               >
                 Stay Here
               </button>
@@ -86,7 +86,7 @@ export default function LeaveWarningModal({ targetUrl, onCancel, onConfirm, comp
                 type="button"
                 disabled={!validTarget}
                 onClick={() => validTarget && onConfirm?.(safeTarget)}
-                className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-all duration-150 hover:bg-accent-deep active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <span>Continue</span>
                 <Icon name="external" className="h-3 w-3" />

@@ -15,14 +15,37 @@
  */
 
 import { getBackendHealth, resurrectUrl } from './backend.js';
+import { lightweightProbeUrl } from './browserEngine.js';
 import { autoCategorizeLink, sanitizeCategoryLabel } from './categorizer.js';
 
 const LINKS_KEY = 'lr_links';
 const SETTINGS_KEY = 'lr_settings';
 
-/** Default cadence for the autonomous auto-check sweep (1 month / 30 days, matches Chrome alarms). */
+export const CHECK_CADENCES = [
+  { id: 'weekly', label: 'Weekly', note: '7 days', minutes: 7 * 24 * 60 },
+  { id: 'monthly', label: 'Monthly', note: '30 days', minutes: 30 * 24 * 60 },
+  { id: 'quarterly', label: 'Quarterly', note: '90 days', minutes: 90 * 24 * 60 },
+  { id: 'half_yearly', label: 'Half-Yearly', note: '180 days', minutes: 180 * 24 * 60 },
+  { id: 'yearly', label: 'Yearly', note: '365 days', minutes: 365 * 24 * 60 },
+];
+
+export const VALID_CADENCES = new Set(CHECK_CADENCES.map((c) => c.id));
+
+export function normalizeCheckCadence(cadence) {
+  return typeof cadence === 'string' && VALID_CADENCES.has(cadence) ? cadence : 'monthly';
+}
+
+export function getCadenceDefinition(cadence) {
+  const id = normalizeCheckCadence(cadence);
+  return CHECK_CADENCES.find((c) => c.id === id) || CHECK_CADENCES[1];
+}
+
+export function getAutoCheckLabel(cadence) {
+  return `Auto-Check: ${getCadenceDefinition(cadence).label}`;
+}
+
 export const AUTO_CHECK_INTERVAL_MINUTES = 30 * 24 * 60;
-export const AUTO_SYNC_LABEL = 'Auto-Sync: Monthly';
+export const AUTO_SYNC_LABEL = 'Auto-Check: Monthly';
 export const LINK_CATEGORIES = ['Work', 'Entertainment', 'Learning', 'Personal', 'Development', 'News', 'Shopping', 'Finance', 'Social', 'Other', 'Uncategorized'];
 
 export const VALID_THEMES = new Set([
@@ -43,6 +66,7 @@ export function normalizeThemeId(theme) {
 export const DEFAULT_SETTINGS = {
   monitoring: true,
   theme: 'dark',
+  checkCadence: 'monthly',
   leaveWhitelist: [],
   wallpaper: {
     kind: 'none',
@@ -73,6 +97,13 @@ const CHECK_STALE_MS = 15 * 60_000;
 
 let memoryLinks = null;
 let memorySettings = structuredClone(DEFAULT_SETTINGS);
+let linksWriteQueue = Promise.resolve();
+
+function withLinksLock(fn) {
+  const next = linksWriteQueue.then(fn, fn);
+  linksWriteQueue = next.catch(() => {});
+  return next;
+}
 
 async function readStore(key) {
   if (isExtensionEnv) {
@@ -218,21 +249,24 @@ export async function addLink({ url, title, category = 'Auto', status = 'checkin
 /** Removes a link by id and prunes orphaned whitelist entries. */
 export async function deleteLink(id) {
   if (typeof id !== 'string') return;
-  const links = await getLinks();
-  const removed = links.find((link) => link.id === id);
-  const remaining = links.filter((link) => link.id !== id);
-  await writeStore(LINKS_KEY, remaining);
+  const removed = await withLinksLock(async () => {
+    const links = await getLinks();
+    const target = links.find((link) => link.id === id);
+    const remaining = links.filter((link) => link.id !== id);
+    await writeStore(LINKS_KEY, remaining);
+    return { target, remaining };
+  });
 
-  if (removed) {
+  if (removed?.target) {
     const activeRemainingUrls = new Set();
-    for (const item of remaining) {
+    for (const item of removed.remaining) {
       if (item.status === 'dead') continue;
       const u = normalizeWhitelistUrl(item.url);
       const s = normalizeWhitelistUrl(item.successorUrl);
       if (u) activeRemainingUrls.add(u);
       if (s) activeRemainingUrls.add(s);
     }
-    const candidateRemovals = [removed.url, removed.successorUrl]
+    const candidateRemovals = [removed.target.url, removed.target.successorUrl]
       .map(normalizeWhitelistUrl)
       .filter((u) => u && !activeRemainingUrls.has(u));
     if (candidateRemovals.length > 0) {
@@ -255,15 +289,17 @@ export async function updateLink(id, patch) {
       safePatch[key] = val;
     }
   }
-  const links = await getLinks();
-  let updated = null;
-  const next = links.map((link) => {
-    if (link.id !== id) return link;
-    updated = { ...link, ...safePatch };
+  return withLinksLock(async () => {
+    const links = await getLinks();
+    let updated = null;
+    const next = links.map((link) => {
+      if (link.id !== id) return link;
+      updated = { ...link, ...safePatch };
+      return updated;
+    });
+    if (updated) await writeStore(LINKS_KEY, next);
     return updated;
   });
-  if (updated) await writeStore(LINKS_KEY, next);
-  return updated;
 }
 
 /* ------------------------------------------------------------------ */
@@ -348,6 +384,7 @@ export async function getSettings() {
   return {
     monitoring: raw.monitoring !== false,
     theme: normalizeThemeId(raw.theme),
+    checkCadence: normalizeCheckCadence(raw.checkCadence),
     leaveWhitelist: sanitizeLeaveWhitelist(raw.leaveWhitelist),
     wallpaper: sanitizeWallpaperMeta(raw.wallpaper),
   };
@@ -366,6 +403,7 @@ export async function updateSettings(patch = {}) {
 
   if ('monitoring' in patch) next.monitoring = Boolean(patch.monitoring);
   if ('theme' in patch) next.theme = normalizeThemeId(patch.theme);
+  if ('checkCadence' in patch) next.checkCadence = normalizeCheckCadence(patch.checkCadence);
   if ('leaveWhitelist' in patch) next.leaveWhitelist = sanitizeLeaveWhitelist(patch.leaveWhitelist);
   if ('wallpaper' in patch) next.wallpaper = sanitizeWallpaperMeta(patch.wallpaper);
 
@@ -428,16 +466,20 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
   });
   onUpdate?.(started ?? { ...link, status: 'checking' });
   try {
+    let lastReportedPhase = 'initializing';
     const result = await resurrectUrl(link.url, {
       titleHint: link.title,
       onProgress: async (event) => {
+        const nextPhase = event.phase ?? 'investigating';
+        onProgress?.({ linkId: link.id, ...event });
+        if (nextPhase === lastReportedPhase) return;
+        lastReportedPhase = nextPhase;
         const phasePatch = {
           status: 'checking',
-          checkingPhase: event.phase ?? 'investigating',
+          checkingPhase: nextPhase,
           checkingDetail: event.detail ?? '',
         };
         const updated = await updateLink(link.id, phasePatch);
-        onProgress?.({ linkId: link.id, ...event });
         onUpdate?.(updated ?? { ...link, ...phasePatch });
       },
     });
@@ -488,21 +530,135 @@ export async function checkLinkById(id, { onUpdate, onProgress } = {}) {
   }
 }
 
-/** Runs a real recovery job for each saved URL with bounded concurrency. */
-export async function checkAllLinks({ onUpdate, onProgress, concurrency = 4 } = {}) {
-  const links = await getLinks();
-  if (links.length === 0) return links;
-  let index = 0;
-  const workerCount = Math.min(Math.max(1, concurrency), links.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (index < links.length) {
-        const link = links[index++];
-        await checkLinkById(link.id, { onUpdate, onProgress });
+const BATCH_DELAY_MS = 200;
+let activeSweepPromise = null;
+
+async function evaluateLinkForBatch(link) {
+  const prevStatus = link.status === 'checking' ? (link.prevStatus ?? 'dead') : link.status;
+  try {
+    // Already-migrated links (e.g. twitter.com -> x.com, where HEAD returns 200 without
+    // redirecting) must not be downgraded to 'active' by a HEAD-only probe.
+    if (link.status !== 'resurrected') {
+      const probe = await lightweightProbeUrl(link.url);
+      if (probe.ok && !probe.crossDomainRedirect) {
+        return {
+          id: link.id,
+          patch: {
+            status: 'active',
+            statusCode: probe.status ?? null,
+            successorUrl: null,
+            successorVerified: false,
+            isLastKnownUrl: false,
+            lastKnownUrl: null,
+            prevStatus: null,
+            checkingPhase: null,
+            checkingDetail: null,
+            lastError: null,
+            lastChecked: Date.now(),
+          },
+        };
       }
-    })
-  );
-  return getLinks();
+    }
+
+    const result = await resurrectUrl(link.url, { titleHint: link.title });
+    const patch = { ...resultToLinkPatch(result), prevStatus: null };
+    if (link.autoCategorized || !link.category || link.category === 'Uncategorized') {
+      try {
+        const refined = await autoCategorizeLink({
+          url: patch.successorUrl || link.url,
+          title: link.title,
+        });
+        if (refined?.category) {
+          patch.category = refined.category;
+          patch.autoCategorized = true;
+        }
+      } catch {}
+    }
+    return { id: link.id, patch };
+  } catch (error) {
+    return {
+      id: link.id,
+      patch: {
+        status: prevStatus === 'checking' ? 'dead' : prevStatus,
+        prevStatus: null,
+        checkingStartedAt: null,
+        checkingPhase: null,
+        checkingDetail: null,
+        lastError: { code: error?.code ?? 'BACKEND_ERROR', message: String(error?.message ?? error) },
+        lastChecked: Date.now(),
+      },
+    };
+  }
+}
+
+/**
+ * Runs a throttled, batched recovery sweep across all saved URLs:
+ * - Bounded concurrency of 2-3 links per batch with a 200ms pause between batches
+ * - Lightweight HEAD -> aborted-GET probe for live same-domain URLs
+ * - Full multi-hop redirect & domain resurrection for redirected/dead URLs
+ * - Single batched chrome.storage write and UI update per completed batch
+ */
+export async function checkAllLinks({ onBatchUpdate, onUpdate, concurrency = 2 } = {}) {
+  if (activeSweepPromise) return activeSweepPromise;
+
+  activeSweepPromise = (async () => {
+    const links = await getLinks();
+    if (links.length === 0) return links;
+
+    const batchSize = Math.min(3, Math.max(1, concurrency));
+    for (let i = 0; i < links.length; i += batchSize) {
+      const batch = links.slice(i, i + batchSize);
+      const updates = await Promise.all(batch.map((link) => evaluateLinkForBatch(link)));
+      const patchById = new Map(updates.map((entry) => [entry.id, entry.patch]));
+
+      const updatedLinks = await withLinksLock(async () => {
+        const current = await getLinks();
+        const next = current.map((item) => {
+          const patch = patchById.get(item.id);
+          return patch ? { ...item, ...patch } : item;
+        });
+        await writeStore(LINKS_KEY, next);
+        return next;
+      });
+
+      const deadUrls = new Set();
+      for (const item of updatedLinks) {
+        if (patchById.has(item.id) && item.status === 'dead') {
+          for (const candidate of [item.url, item.lastKnownUrl, item.unverifiedSuccessorUrl]) {
+            const norm = normalizeWhitelistUrl(candidate);
+            if (norm) deadUrls.add(norm);
+          }
+        }
+      }
+      if (deadUrls.size > 0) {
+        const settings = await getSettings();
+        const nextWhitelist = settings.leaveWhitelist.filter((entry) => !deadUrls.has(entry));
+        if (nextWhitelist.length !== settings.leaveWhitelist.length) {
+          await updateSettings({ leaveWhitelist: nextWhitelist });
+        }
+      }
+
+      if (typeof onBatchUpdate === 'function') {
+        onBatchUpdate(updatedLinks);
+      } else if (typeof onUpdate === 'function') {
+        for (const item of updatedLinks) {
+          if (patchById.has(item.id)) onUpdate(item);
+        }
+      }
+
+      if (i + batchSize < links.length) {
+        await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
+      }
+    }
+
+    return getLinks();
+  })();
+
+  try {
+    return await activeSweepPromise;
+  } finally {
+    activeSweepPromise = null;
+  }
 }
 
 /** Auto-categorizes all saved links (or only Uncategorized ones when onlyUncategorized=true). */

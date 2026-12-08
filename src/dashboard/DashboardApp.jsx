@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import Sidebar from './Sidebar.jsx';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import Sidebar, { NAV_ITEMS } from './Sidebar.jsx';
+import Logo from '../components/Logo.jsx';
 import LinksView from './LinksView.jsx';
 import AboutView from './AboutView.jsx';
 import ResurrectorView from './ResurrectorView.jsx';
 import SettingsView from './SettingsView.jsx';
 import Toast from '../components/Toast.jsx';
 import Icon from '../components/Icon.jsx';
+import LiquidSurface from '../components/LiquidSurface.jsx';
 import LeaveWarningModal from '../components/LeaveWarningModal.jsx';
+import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import {
   AUTO_SYNC_LABEL,
   checkAllLinks,
   deleteLink,
+  getAutoCheckLabel,
   getLinks,
   getSettings,
   isWhitelistedDestination,
@@ -24,19 +28,19 @@ import { countByStatus } from '../lib/format.js';
 const VIEW_META = {
   overview: {
     title: 'Overview',
-    subtitle: 'Health and recovery state of your saved links.',
+    subtitle: 'Health and recovery state of your saved links',
   },
   links: {
     title: 'Saved Links',
-    subtitle: 'All monitored URLs organized cleanly by category.',
+    subtitle: 'All monitored URLs organized by category',
   },
   dead: {
     title: 'Dead · 404s',
-    subtitle: 'Unreachable links locked until a live migration verifies.',
+    subtitle: 'Unreachable links locked until a live migration verifies',
   },
   resurrected: {
     title: 'Resurrected',
-    subtitle: 'Verified successor destinations found across migrations.',
+    subtitle: 'Verified successor destinations found across migrations',
   },
   about: {
     title: 'About',
@@ -44,11 +48,11 @@ const VIEW_META = {
   },
   settings: {
     title: 'Settings',
-    subtitle: 'Appearance, trusted exit whitelist, and local engine status.',
+    subtitle: 'Appearance, trusted exit whitelist, and local engine status',
   },
   resurrector: {
     title: 'Resurrector',
-    subtitle: 'Trace and verify the live destination for any broken or moved URL.',
+    subtitle: 'Trace and verify the live destination for any broken or moved URL',
   },
 };
 
@@ -68,6 +72,9 @@ export default function DashboardApp() {
   const [theme, setThemeState] = useState('dark');
   const [leaveWhitelist, setLeaveWhitelist] = useState([]);
   const [pendingExternalUrl, setPendingExternalUrl] = useState(null);
+  const [pendingDeleteLink, setPendingDeleteLink] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [autoCheckLabel, setAutoCheckLabel] = useState(AUTO_SYNC_LABEL);
   const [wallpaper, setWallpaper] = useState({ kind: 'none', mediaUrl: '', snapshotDataUrl: '' });
   const [toast, setToast] = useState(null);
   const [sweeping, setSweeping] = useState(false);
@@ -78,6 +85,7 @@ export default function DashboardApp() {
     try {
       const s = await getSettings();
       setThemeState(s.theme || 'dark');
+      setAutoCheckLabel(getAutoCheckLabel(s.checkCadence));
       setLeaveWhitelist(Array.isArray(s.leaveWhitelist) ? s.leaveWhitelist : []);
       applyThemeToDocument(s.theme || 'dark');
       const media = await loadWallpaperMedia();
@@ -141,10 +149,8 @@ export default function DashboardApp() {
     setSweeping(true);
     try {
       await checkAllLinks({
-        onUpdate: (updated) => {
-          setLinks((prev) =>
-            prev.map((link) => (link.id === updated.id ? updated : link))
-          );
+        onBatchUpdate: (updatedLinks) => {
+          setLinks(updatedLinks);
         },
       });
       const latest = await getLinks();
@@ -164,7 +170,13 @@ export default function DashboardApp() {
     }
   }, [flash]);
 
-  const handleDelete = async (id) => {
+  const handleDelete = (id) => {
+    const target = links.find((l) => l.id === id);
+    if (target) setPendingDeleteLink(target);
+  };
+
+  const confirmDelete = async (id) => {
+    setPendingDeleteLink(null);
     await deleteLink(id);
     setLinks(await getLinks());
     flash('Link deleted from vault', 'danger');
@@ -177,6 +189,22 @@ export default function DashboardApp() {
 
   const counts = countByStatus(links);
   const deadCount = counts.dead;
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const match = NAV_ITEMS.find((item) => item.shortcut === e.key);
+      if (match) {
+        e.preventDefault();
+        setView(match.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const meta = VIEW_META[view] || VIEW_META.overview;
   const isAbout = view === 'about';
   const isResurrector = view === 'resurrector';
@@ -184,7 +212,12 @@ export default function DashboardApp() {
   const hasWallpaper = wallpaper.kind !== 'none' && Boolean(wallpaper.mediaUrl || wallpaper.snapshotDataUrl);
 
   return (
-    <div className={`relative flex h-screen overflow-hidden bg-obsidian text-frost ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+    <MotionConfig reducedMotion="user">
+      <div
+        className={`relative flex h-screen flex-col overflow-hidden bg-obsidian text-frost md:flex-row ${
+          hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : 'lr-ambient-canvas'
+        }`}
+      >
       {/* Wallpaper background layer rendered natively without blur */}
       {hasWallpaper && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -212,20 +245,52 @@ export default function DashboardApp() {
         </div>
       )}
 
-      <div className="relative z-10 flex h-full">
-        <Sidebar view={view} onNavigate={setView} deadCount={deadCount} />
+      <div className="relative z-10 flex shrink-0">
+        <Sidebar
+          view={view}
+          onNavigate={setView}
+          deadCount={deadCount}
+          autoCheckLabel={autoCheckLabel}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        />
+      </div>
+
+      {/* Compact mobile liquid-glass navigation bar */}
+      <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2.5 backdrop-blur-xl md:hidden">
+        <Logo size="sm" showWordmark={false} />
+        <nav aria-label="Mobile dashboard navigation" className="flex items-center gap-1 overflow-x-auto">
+          {NAV_ITEMS.map((item) => {
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setView(item.id)}
+                title={item.label}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11.5px] transition-colors ${
+                  active ? 'bg-white/[0.10] font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Icon name={item.icon} className={`h-3.5 w-3.5 ${active ? 'text-accent' : ''}`} />
+                <span className="hidden sm:inline">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       <main className="relative z-10 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-8 py-7">
-          {/* Flush editorial header */}
-          <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="mx-auto max-w-6xl px-5 py-6 md:px-8 md:py-7">
+          {/* Liquid-glass top command header */}
+          <LiquidSurface as="header" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-3.5">
             <div>
-              <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-white">
+              <h1 className="text-[19px] font-semibold tracking-[-0.025em] text-white">
                 {meta.title}
               </h1>
               {meta.subtitle && (
-                <p className="mt-0.5 text-[13px] text-zinc-500">{meta.subtitle}</p>
+                <p className="mt-0.5 text-[12.5px] text-zinc-400">{meta.subtitle}</p>
               )}
             </div>
 
@@ -233,47 +298,40 @@ export default function DashboardApp() {
               <div className="flex items-center gap-4">
                 <span
                   title="Background vault check cadence"
-                  className="hidden items-center gap-1.5 font-mono text-[11px] text-zinc-500 md:flex"
+                  className="hidden items-center gap-2 font-mono text-[11px] text-zinc-400 sm:flex"
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      sweeping
-                        ? 'animate-pulse-dot bg-accent'
-                        : 'bg-emerald-400'
-                    }`}
-                  />
-                  <span>{AUTO_SYNC_LABEL}</span>
+                  <span>{autoCheckLabel}</span>
                   <span className="text-zinc-600">·</span>
-                  <span>v1.2.1</span>
+                  <span>v1.3.0</span>
                 </span>
 
                 <button
                   type="button"
                   onClick={handleCheckAll}
                   disabled={sweeping}
-                  className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed ${
+                  className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-150 active:scale-[0.97] disabled:cursor-not-allowed ${
                     sweeping
-                      ? 'border-accent/50 bg-accent/10 text-sky-300'
-                      : 'border-white/15 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+                      ? 'border-accent/50 bg-accent/15 text-sky-300'
+                      : 'lr-glass-subtle text-zinc-100 hover:border-white/25 hover:bg-white/[0.1] hover:text-white'
                   }`}
                 >
                   <Icon
                     name={sweeping ? 'refresh' : 'bolt'}
-                    className={`h-3.5 w-3.5 ${sweeping ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 ${sweeping ? 'animate-spin text-accent' : 'text-accent'}`}
                   />
                   {sweeping ? 'Checking…' : 'Check All Now'}
                 </button>
               </div>
             )}
-          </header>
+          </LiquidSurface>
 
           {/* Smooth content transition */}
           <AnimatePresence mode="wait">
             <motion.div
               key={view}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
+              initial={{ opacity: 0, y: 6, filter: 'blur(3px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, y: -4, filter: 'blur(2px)' }}
               transition={{ duration: 0.2, ease: EASE }}
             >
               {isAbout ? (
@@ -298,6 +356,7 @@ export default function DashboardApp() {
                   onDelete={handleDelete}
                   onUpdateCategory={handleCategoryUpdate}
                   onOpenExternal={handleOpenExternal}
+                  onNavigate={setView}
                   emptyTitle={view === 'dead' ? 'No permanently dead links' : 'No saved links yet'}
                   emptyBody={
                     view === 'dead'
@@ -321,7 +380,14 @@ export default function DashboardApp() {
         }}
       />
 
+      <DeleteConfirmModal
+        link={pendingDeleteLink}
+        onCancel={() => setPendingDeleteLink(null)}
+        onConfirm={confirmDelete}
+      />
+
       <Toast toast={toast} />
     </div>
+    </MotionConfig>
   );
 }

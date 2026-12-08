@@ -20,7 +20,7 @@ const STYLES = {
   dead: {
     label: 'Dead',
     hint: 'No verified successor found — locked',
-    text: 'text-zinc-500',
+    text: 'text-zinc-400',
     lock: true,
   },
 };
@@ -63,7 +63,7 @@ export default function StatusBadge({ status, detail, exactItemInactive = false 
           className="h-2.5 w-2.5 rounded-full border border-accent border-t-transparent"
         />
       ) : style.lock ? (
-        <Icon name="lock" className="h-3 w-3 text-rose-400/80" />
+        <Icon name="lock" className="h-3 w-3 text-rose-400" />
       ) : (
         <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
       )}

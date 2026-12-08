@@ -1,30 +1,49 @@
+import { useEffect, useRef } from 'react';
 import Icon from './Icon.jsx';
 
-/** Flush hairline command-style search bar with inline item count. */
-export default function SearchBar({ value, onChange, resultCount }) {
+export default function SearchBar({ value, onChange, placeholder = 'Search saved links' }) {
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
-    <div className="flex items-center gap-2.5 border-b border-white/[0.08] py-2.5 transition-colors focus-within:border-accent/60">
-      <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+    <div className="lr-input-box lr-glass-subtle relative flex items-center rounded-lg transition-colors focus-within:border-accent/55">
+      <Icon
+        name="search"
+        className="pointer-events-none ml-3 h-3.5 w-3.5 shrink-0 text-zinc-500"
+      />
       <input
+        ref={inputRef}
         type="text"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Filter links by name, domain, category, or status…"
-        aria-label="Search saved links"
-        className="w-full bg-transparent text-[13px] text-white placeholder:text-zinc-500 focus:outline-none"
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full bg-transparent py-2 pl-2.5 pr-12 text-xs text-white placeholder-zinc-500 focus:outline-none"
       />
       {value ? (
         <button
           type="button"
           onClick={() => onChange('')}
-          className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+          title="Clear search"
+          className="mr-2 rounded-md px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 hover:bg-white/10 hover:text-white"
         >
-          Clear
+          Esc
         </button>
-      ) : null}
-      <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
-        {resultCount} {resultCount === 1 ? 'item' : 'items'}
-      </span>
+      ) : (
+        <kbd className="pointer-events-none mr-2.5 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+          /
+        </kbd>
+      )}
     </div>
   );
 }

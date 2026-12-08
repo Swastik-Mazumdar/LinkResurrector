@@ -10,6 +10,17 @@ export function encodeNativeMessage(value) {
   return frame;
 }
 
+function hasForbiddenKey(value, depth = 0) {
+  if (depth > 16) return true;
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((item) => hasForbiddenKey(item, depth + 1));
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return true;
+    if (hasForbiddenKey(value[key], depth + 1)) return true;
+  }
+  return false;
+}
+
 export function createNativeDecoder(onMessage, onError = () => {}) {
   let buffer = Buffer.alloc(0);
   return (chunk) => {
@@ -31,7 +42,7 @@ export function createNativeDecoder(onMessage, onError = () => {}) {
       buffer = buffer.subarray(length + 4);
       try {
         const parsed = JSON.parse(body.toString('utf8'));
-        if (parsed && typeof parsed === 'object' && Object.prototype.hasOwnProperty.call(parsed, '__proto__')) {
+        if (hasForbiddenKey(parsed)) {
           onError(new Error('Prohibited prototype key in Native Messaging frame.'));
           continue;
         }

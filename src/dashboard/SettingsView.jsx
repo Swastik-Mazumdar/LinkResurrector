@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
+import LiquidSurface from '../components/LiquidSurface.jsx';
 import Toggle from '../components/Toggle.jsx';
 import {
   clearWallpaper,
@@ -10,8 +11,9 @@ import {
   saveWallpaperFile,
   setTheme,
 } from '../services/appearanceService.js';
-import { getBackendHealth } from '../services/backend.js';
 import {
+  CHECK_CADENCES,
+  getCadenceDefinition,
   getSettings,
   isWhitelistedDestination,
   normalizeWhitelistUrl,
@@ -24,7 +26,6 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
   const [wallpaperPreview, setWallpaperPreview] = useState({ kind: 'none', mediaUrl: '', snapshotDataUrl: '' });
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [whitelistFilter, setWhitelistFilter] = useState('');
-  const [helperHealth, setHelperHealth] = useState(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -36,8 +37,6 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
       if (media?.isObjectUrl && media.mediaUrl) activeObjectUrl = media.mediaUrl;
       setWallpaperPreview(media);
     })().catch(() => {});
-
-    getBackendHealth().then(setHelperHealth).catch(() => setHelperHealth({ ok: false }));
 
     return () => {
       if (activeObjectUrl) {
@@ -55,6 +54,18 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
       onFlash?.(`Switched to ${def.name} theme`);
     } catch (err) {
       onFlash?.(err.message || 'Could not update theme', 'danger');
+    }
+  };
+
+  const handleCadenceChange = async (cadenceId) => {
+    try {
+      const updated = await updateSettings({ checkCadence: cadenceId });
+      setSettings(updated);
+      onSettingsChange?.(updated);
+      const def = getCadenceDefinition(updated.checkCadence);
+      onFlash?.(`Auto-Check set to ${def.label}`);
+    } catch (err) {
+      onFlash?.(err.message || 'Could not update auto-check cadence', 'danger');
     }
   };
 
@@ -167,17 +178,17 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
   const activeThemeId = settings.theme || 'dark';
 
   return (
-    <div className="lr-surface lr-surface-padded divide-y divide-white/[0.08] rounded-md pb-8">
+    <div className="space-y-4 pb-8">
       {/* Row 1: Predefined Themes */}
-      <section className="space-y-4 py-5">
+      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-[13px] font-semibold text-white">Predefined Themes</h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Choose a curated color palette for the dashboard and popup.
+            <h2 className="text-[13.5px] font-semibold text-white">Predefined Themes</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Choose a curated color palette for the dashboard and popup
             </p>
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span className="font-mono text-[11px] text-zinc-400">
             Active: {getThemeDefinition(activeThemeId).name}
           </span>
         </div>
@@ -191,10 +202,10 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
                 type="button"
                 onClick={() => handleThemeSwitch(themeItem.id)}
                 aria-pressed={selected}
-                className={`group flex flex-col gap-2 rounded-md border p-2.5 text-left transition-all ${
+                className={`group flex flex-col gap-2 rounded-xl border p-3 text-left transition-all duration-150 active:scale-[0.985] ${
                   selected
-                    ? 'border-accent bg-accent/10 ring-1 ring-accent/40'
-                    : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                    ? 'border-accent/60 bg-accent/10'
+                    : 'border-white/[0.08] bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -207,7 +218,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
                       />
                     ))}
                   </div>
-                  <span className="rounded px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-400 bg-white/[0.04]">
+                  <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                     {themeItem.mode}
                   </span>
                 </div>
@@ -223,10 +234,10 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             );
           })}
         </div>
-      </section>
+      </LiquidSurface>
 
       {/* Row 2: Wallpaper */}
-      <section className="space-y-4 py-5">
+      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-[13px] font-semibold text-white">Wallpaper</h2>
@@ -272,7 +283,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
                 <span>Dashboard</span>
                 <span className="truncate max-w-[180px]">{wallpaperPreview.fileName}</span>
               </div>
-              <div className="relative h-32 w-full overflow-hidden rounded-md border border-white/[0.08]">
+              <div className="relative h-32 w-full overflow-hidden rounded-xl border border-white/[0.1]">
                 {wallpaperPreview.kind === 'video' && wallpaperPreview.mediaUrl ? (
                   <video
                     src={wallpaperPreview.mediaUrl}
@@ -297,7 +308,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
                 <span>Popup</span>
                 {wallpaperPreview.kind === 'video' && <span>HD Frame</span>}
               </div>
-              <div className="relative h-32 w-full overflow-hidden rounded-md border border-white/[0.08]">
+              <div className="relative h-32 w-full overflow-hidden rounded-xl border border-white/[0.1]">
                 {wallpaperPreview.snapshotDataUrl ? (
                   <img
                     src={wallpaperPreview.snapshotDataUrl}
@@ -313,20 +324,20 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             </div>
           </div>
         )}
-      </section>
+      </LiquidSurface>
 
       {/* Row 3: Trusted Whitelist */}
-      <section className="space-y-3.5 py-5">
+      <LiquidSurface as="section" className="space-y-3.5 rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-[13px] font-semibold text-white">Trusted Whitelist</h2>
+              <h2 className="text-[13.5px] font-semibold text-white">Trusted Whitelist</h2>
               <span className="font-mono text-[11px] tabular-nums text-zinc-500">
                 {leaveWhitelist.length} active
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Saved links enabled here open directly without triggering the leave-extension warning.
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Saved links enabled here open directly without triggering the leave-extension warning
             </p>
           </div>
 
@@ -341,7 +352,7 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
           )}
         </div>
 
-        <div className="flex items-center gap-2 border-b border-white/[0.08] py-2 focus-within:border-accent/60">
+        <div className="lr-input-box lr-glass-subtle flex items-center gap-2 rounded-full px-3.5 py-2 focus-within:border-accent/55">
           <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           <input
             type="text"
@@ -432,23 +443,44 @@ export default function SettingsView({ links = [], onFlash, onSettingsChange }) 
             </div>
           </div>
         )}
-      </section>
+      </LiquidSurface>
 
-      {/* Row 4: Engine Runtime */}
-      <section className="flex items-center justify-between py-5">
-        <div>
-          <h2 className="text-[13px] font-semibold text-white">Recovery Engine</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Active local verification backend running for this browser profile.
-          </p>
+      {/* Row 4: Auto-Check Cadence */}
+      <LiquidSurface as="section" className="space-y-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[13.5px] font-semibold text-white">Auto-Check Cadence</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Choose how often saved links are checked in the background
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-400">
+            {getCadenceDefinition(settings?.checkCadence).label}
+          </span>
         </div>
-        <span className="flex items-center gap-2 font-mono text-xs text-zinc-300">
-          <span className={`h-1.5 w-1.5 rounded-full ${helperHealth?.ok ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          {helperHealth?.ok
-            ? (helperHealth.runtime === 'daemon' ? 'Local Daemon' : helperHealth.runtime === 'native-messaging' ? 'Native Helper' : 'Built-in Ready')
-            : 'Initializing'}
-        </span>
-      </section>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {CHECK_CADENCES.map((cadence) => {
+            const active = (settings?.checkCadence || 'monthly') === cadence.id;
+            return (
+              <button
+                key={cadence.id}
+                type="button"
+                onClick={() => handleCadenceChange(cadence.id)}
+                aria-pressed={active}
+                className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all duration-150 active:scale-[0.98] ${
+                  active
+                    ? 'border-accent/60 bg-accent/10 text-white'
+                    : 'border-white/[0.08] bg-white/[0.02] text-zinc-300 hover:border-white/20 hover:bg-white/[0.05]'
+                }`}
+              >
+                <span className="text-xs font-medium">{cadence.label}</span>
+                <span className="mt-1 font-mono text-[10px] text-zinc-500">{cadence.note}</span>
+              </button>
+            );
+          })}
+        </div>
+      </LiquidSurface>
     </div>
   );
 }

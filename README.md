@@ -5,12 +5,12 @@
 **Autonomous bookmark preservation, migration recovery, and safe-navigation vault for Chrome and Brave.**  
 Traces dead websites across HTTP redirects, historical archives, and public developer/reference APIs — independently verifying live successors, locking permanently dead links, and guarding external browser navigation.
 
-[![Version](https://img.shields.io/badge/version-1.2.1-D95F38.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-1.3.0-D95F38.svg?style=flat-square)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](public/manifest.json)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](server/)
-[![Test Suite](https://img.shields.io/badge/Tests-148%20%2F%20148%20Passing-brightgreen?style=flat-square&logo=checkmarx)](test/)
-[![Release Package](https://img.shields.io/badge/Release-v1.2.1%20ZIP-2563EB?style=flat-square&logo=zip)](package.json)
+[![Test Suite](https://img.shields.io/badge/Tests-151%20%2F%20151%20Passing-brightgreen?style=flat-square&logo=checkmarx)](test/)
+[![Release Package](https://img.shields.io/badge/Release-v1.3.0%20ZIP-2563EB?style=flat-square&logo=zip)](LinkResurrector-v1.3.0.zip)
 
 </div>
 
@@ -18,7 +18,7 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 
 ## Table of Contents
 
-1. [What's New in v1.2.1](#1-whats-new-in-v121)
+1. [What's New in v1.3.0](#1-whats-new-in-v130)
 2. [How the Engine Works (Complete End-to-End Pipeline)](#2-how-the-engine-works-complete-end-to-end-pipeline)
 3. [How Engine Working Evolved Since v1.0.0](#3-how-engine-working-evolved-since-v100)
 4. [Every API, Permission & Stack Component Used](#4-every-api-permission--stack-component-used)
@@ -31,7 +31,21 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 
 ---
 
-## 1. What's New in v1.2.1
+## 1. What's New in v1.3.0
+
+- **Liquid Glass Interface, Expanded Vault Integrity & Delete Confirmation (`LiquidSurface.jsx`, `LinksView.jsx`, `ResurrectorView.jsx`, `DeleteConfirmModal.jsx`):**
+  - Hardware-composited Apple-inspired Liquid Glass surfaces with a collapsible sidebar, expanded full-viewport **Vault Integrity** statistics modal, and a delete confirmation modal for saved links.
+  - Redesigned **Resurrector** view with a full-height perimeter border loading screen that transitions smoothly into large-format **Exists**, **Migrated**, or **Shut down** results.
+- **Throttled & Low-Heat "Check All Now" Sweep (`linkService.js`, `browserEngine.js`, `DashboardApp.jsx`):**
+  - Batched sweep (`concurrency = 2`, `200ms` pause between batches) with a single-flight lock and batched `chrome.storage` / UI updates.
+  - `lightweightProbeUrl` uses `HEAD` first with `AbortSignal.timeout(6000)` and falls back to an aborted-body `GET` on `403`/`405`/`503`, while preserving full multi-hop redirect & resurrection verification for migrated or unreachable links.
+- **Configurable Auto-Check Cadence (`SettingsView.jsx`, `background.js`, `linkService.js`):**
+  - Supports **Weekly** (minimum safe interval), **Monthly**, **Quarterly**, **Half-Yearly**, and **Yearly** schedules persisted across Popup, Dashboard, and MV3 alarms.
+- **v1.3.0 Security Hardening:**
+  - Per-startup 32-byte `Authorization: Bearer` token on `127.0.0.1:8787` (`crypto.timingSafeEqual`) handed off over Native Messaging and cached in `chrome.storage.session`, `Retry-After` on `429` responses, and a 10-connection per-job SSE subscriber cap.
+  - Strict `new URL(...)` `Host` header parsing, fail-closed JSON nesting depth checks (`routes.js` & `nativeProtocol.js`), fail-closed `getPrivateRuntimeDir()` + `uid`/`0o600` token verification (`native-host.js`), strict MV3 `runtime.onMessage` sender origin checks (`background.js`), and hop-by-hop `redirect: 'manual'` + TTL-honoring fail-closed DoH preflight in `browserEngine.js`.
+
+### Earlier in v1.2.1
 
 - **Predefined Themes (`src/services/appearanceService.js`, `src/dashboard/SettingsView.jsx`):**
   Added 8 curated predefined themes (**Obsidian**, **Daylight**, **Midnight Indigo**, **Emerald Forest**, **Crimson Ember**, **Amber Dusk**, **Nordic Frost**, and **Warm Sand**) with color-swatch previews and dark/light mode persistence across Dashboard and Popup.
@@ -68,7 +82,7 @@ Traces dead websites across HTTP redirects, historical archives, and public deve
 ## 2. How the Engine Works (Complete End-to-End Pipeline)
 
 All link checks and recovery jobs run locally through the 3-tier dispatcher in [`src/services/backend.js`](src/services/backend.js):
-1. **Chrome Native Messaging** (`com.linkresurrector.native`) when an up-to-date `1.2.1` host is installed.
+1. **Chrome Native Messaging** (`com.linkresurrector.native`) when an up-to-date `1.3.0` host is installed.
 2. **Local Node.js Daemon** (`http://127.0.0.1:8787`) when running via `npm run setup`.
 3. **Built-in Extension Engine** ([`src/services/browserEngine.js`](src/services/browserEngine.js)), which bundles the shared core (`server/src/core/*`, `server/src/providers/*`, `server/src/util/*`) directly inside Chrome MV3 so the extension works immediately with zero setup.
 

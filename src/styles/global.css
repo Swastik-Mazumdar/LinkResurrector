@@ -10,6 +10,11 @@
   --lr-accent-rgb: 94 139 255;
   --lr-accent-deep-rgb: 74 118 232;
   --lr-text-rgb: 238 240 243;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --lr-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  --lr-glass-shadow: 0 0 0 transparent;
 }
 
 @layer base {
@@ -18,6 +23,16 @@
     @apply bg-obsidian text-frost antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     letter-spacing: -0.006em;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--lr-accent-rgb) / 0.55);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    transition-timing-function: var(--ease-out);
   }
 
   ::selection {
@@ -52,6 +67,8 @@ html.theme-light {
   --lr-accent-rgb: 37 99 235;
   --lr-accent-deep-rgb: 29 78 216;
   --lr-text-rgb: 17 19 24;
+  --lr-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.72);
+  --lr-glass-shadow: 0 10px 28px -10px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 html.theme-light,
@@ -175,10 +192,119 @@ html.theme-light .group:hover .group-hover\:text-zinc-300 {
    Background media stays unblurred for native HD rendering, dimmed by
    --lr-wallpaper-dim so text is always crisp, while panels stay clear/glassy.
    ============================================================================ */
+/* ============================================================================
+   Liquid Glass Surfaces & Depth System
+   ============================================================================ */
+.lr-glass {
+  background-color: rgb(var(--lr-surface-rgb) / 0.64);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgb(var(--lr-text-rgb) / 0.12);
+  box-shadow:
+    inset 0 1px 0.5px 0 rgb(255 255 255 / 0.22),
+    inset 0 -1px 0.5px 0 rgb(255 255 255 / 0.05),
+    var(--lr-glass-shadow);
+}
+
+.lr-glass-subtle {
+  background-color: rgb(var(--lr-surface-rgb) / 0.40);
+  backdrop-filter: blur(10px) saturate(1.25);
+  -webkit-backdrop-filter: blur(10px) saturate(1.25);
+  border: 1px solid rgb(var(--lr-text-rgb) / 0.09);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.12);
+}
+
+.lr-glass-interactive {
+  position: relative;
+  overflow: hidden;
+}
+
+.lr-glass-interactive::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+  background: radial-gradient(
+    340px circle at var(--mx, 50%) var(--my, 0%),
+    rgb(var(--lr-text-rgb) / 0.11),
+    rgb(var(--lr-accent-rgb) / 0.04) 42%,
+    transparent 70%
+  );
+  z-index: 0;
+}
+
+.lr-glass-interactive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 0%),
+    rgb(var(--lr-text-rgb) / 0.34),
+    rgb(var(--lr-accent-rgb) / 0.18) 40%,
+    transparent 70%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  z-index: 2;
+}
+
+.lr-glass-interactive:hover::before,
+.lr-glass-interactive:hover::after {
+  opacity: 1;
+}
+
+.lr-glass-interactive > * {
+  position: relative;
+  z-index: 1;
+}
+
+.lr-3d-tilt {
+  transform-style: preserve-3d;
+  transition: transform 220ms var(--ease-out);
+  will-change: transform;
+}
+
+.lr-ambient-canvas {
+  background-color: rgb(var(--lr-bg-rgb));
+}
+
+html.theme-light .lr-glass {
+  background-color: rgb(var(--lr-surface-rgb) / 0.78);
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px 0 rgba(15, 23, 42, 0.04),
+    var(--lr-glass-shadow);
+}
+
+html.theme-light .lr-glass-subtle {
+  background-color: rgb(var(--lr-elevated-rgb) / 0.72);
+  backdrop-filter: blur(10px) saturate(1.2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+}
+
 .lr-has-wallpaper .lr-surface {
-  background-color: rgb(var(--lr-surface-rgb) / 0.56) !important;
-  backdrop-filter: blur(18px) saturate(1.15);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  background-color: rgb(var(--lr-surface-rgb) / 0.34) !important;
+  backdrop-filter: blur(14px) saturate(1.55) contrast(1.04) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.55) contrast(1.04) !important;
+  border-color: rgb(255 255 255 / 0.20) !important;
+  box-shadow:
+    inset 0 1px 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 -1px 1px 0 rgb(255 255 255 / 0.08),
+    var(--lr-glass-shadow);
 }
 .lr-has-wallpaper .lr-surface-padded {
   padding-left: 1.25rem;
@@ -186,9 +312,10 @@ html.theme-light .group:hover .group-hover\:text-zinc-300 {
 }
 
 html.theme-light .lr-has-wallpaper .lr-surface {
-  background-color: rgb(var(--lr-surface-rgb) / 0.68) !important;
-  backdrop-filter: blur(18px) saturate(1.15);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  background-color: rgb(var(--lr-surface-rgb) / 0.58) !important;
+  backdrop-filter: blur(14px) saturate(1.45) contrast(1.03) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.45) contrast(1.03) !important;
+  border-color: rgba(255, 255, 255, 0.68) !important;
 }
 
 .lr-has-wallpaper .bg-obsidian {

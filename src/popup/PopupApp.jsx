@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import Logo from '../components/Logo.jsx';
 import Icon from '../components/Icon.jsx';
 import Toggle from '../components/Toggle.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import Toast from '../components/Toast.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
+import LiquidSurface from '../components/LiquidSurface.jsx';
 import LeaveWarningModal from '../components/LeaveWarningModal.jsx';
 import {
   addLink,
   AUTO_SYNC_LABEL,
+  getAutoCheckLabel,
   getLinks,
   getSettings,
   isWhitelistedDestination,
@@ -41,12 +44,14 @@ export default function PopupApp() {
   const [listFilter, setListFilter] = useState('all');
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
+  const [autoCheckLabel, setAutoCheckLabel] = useState(AUTO_SYNC_LABEL);
   const objectUrlRef = useRef(null);
 
   const syncSettingsAndMedia = useCallback(async () => {
     try {
       const settings = await getSettings();
       setMonitoringState(settings.monitoring);
+      setAutoCheckLabel(getAutoCheckLabel(settings.checkCadence));
       setThemeState(settings.theme || 'dark');
       setLeaveWhitelist(Array.isArray(settings.leaveWhitelist) ? settings.leaveWhitelist : []);
       applyThemeToDocument(settings.theme || 'dark');
@@ -209,7 +214,12 @@ export default function PopupApp() {
   ];
 
   return (
-    <div className={`relative w-[392px] overflow-hidden bg-obsidian p-3.5 text-frost ${pendingExternalUrl ? 'min-h-[360px]' : ''} ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : ''}`}>
+    <MotionConfig reducedMotion="user">
+    <div
+      className={`relative w-[396px] overflow-hidden bg-obsidian text-frost ${
+        pendingExternalUrl ? 'min-h-[360px]' : ''
+      } ${hasWallpaper ? 'lr-has-wallpaper lr-wallpaper-surface' : 'lr-ambient-canvas'}`}
+    >
       {/* Wallpaper layer rendered cleanly without blur */}
       {hasWallpaper && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -233,50 +243,89 @@ export default function PopupApp() {
         </div>
       )}
 
-      <div className={`relative z-10 flex flex-col ${hasWallpaper ? 'lr-surface rounded-md p-2.5' : ''}`}>
+      <LiquidSurface className="relative z-10 flex flex-col gap-3 border-0 p-3.5">
         {/* Top utility header with inline monitoring switch */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-          <div className="flex items-center gap-2">
-            <Logo size="sm" />
-            <span className="font-mono text-[10px] tabular-nums text-zinc-500">v1.2.1</span>
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+          <div className="flex items-center gap-2.5">
+            <Logo size="sm" showWordmark={false} />
+            <div className="leading-none">
+              <div className="text-[13px] font-semibold tracking-[-0.015em] text-white">
+                LinkResurrector
+              </div>
+              <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-500">
+                v1.3.0
+              </div>
+            </div>
           </div>
 
           <div
-            className="flex items-center gap-2"
+            className="lr-glass-subtle flex items-center gap-2 rounded-full px-2.5 py-1"
             title={monitoring ? 'Continuous 404 monitoring active' : 'Automatic monitoring paused'}
           >
-            <span className="text-[11px] font-medium text-zinc-400">
+            <span className="whitespace-nowrap text-[11px] font-medium text-zinc-300">
               {monitoring ? 'Monitor on' : 'Paused'}
             </span>
             <Toggle on={monitoring} onChange={handleToggle} label="Toggle link monitoring" />
           </div>
         </div>
 
-        {/* Interactive hairline segmented counters / filter bar */}
-        <div className="grid grid-cols-4 divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {filterTabs.map((tab) => {
-            const active = listFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setListFilter((prev) => (prev === tab.id && tab.id !== 'all' ? 'all' : tab.id))}
-                className={`relative flex flex-col items-start px-2.5 py-2 text-left transition-colors ${
-                  active ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
-                }`}
-              >
-                <span className="text-[11px] font-medium text-zinc-400">{tab.label}</span>
-                <span className={`mt-0.5 text-base font-semibold tracking-tight tabular-nums ${tab.tone}`}>
-                  <AnimatedNumber value={tab.count} />
-                </span>
-                {active && <span className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" />}
-              </button>
-            );
-          })}
+        {/* Fluid rounded segmented counters / filter bar + micro integrity bar */}
+        <div className="lr-glass-subtle space-y-1.5 rounded-[18px] p-1.5">
+          <div className="grid grid-cols-4 gap-1">
+            {filterTabs.map((tab) => {
+              const active = listFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setListFilter((prev) => (prev === tab.id && tab.id !== 'all' ? 'all' : tab.id))}
+                  className={`relative flex flex-col items-start rounded-[13px] px-2.5 py-1.5 text-left transition-colors ${
+                    active ? 'text-white' : 'hover:bg-white/[0.04]'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="lr-popup-tab"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-[13px] border border-white/[0.14] bg-white/[0.09]"
+                    />
+                  )}
+                  <span className="relative z-10 text-[10.5px] font-medium text-zinc-400">{tab.label}</span>
+                  <span className={`relative z-10 mt-0.5 text-[15px] font-semibold leading-tight tracking-tight tabular-nums ${tab.tone}`}>
+                    <AnimatedNumber value={tab.count} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {links.length > 0 && (
+            <div className="flex h-1 w-full overflow-hidden rounded-full bg-white/[0.06] px-0.5">
+              {activeCount > 0 && (
+                <div
+                  className="h-full rounded-full bg-emerald-400/90 transition-all duration-300"
+                  style={{ width: `${(activeCount / links.length) * 100}%` }}
+                />
+              )}
+              {resurrectedCount > 0 && (
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-300"
+                  style={{ width: `${(resurrectedCount / links.length) * 100}%` }}
+                />
+              )}
+              {deadCount > 0 && (
+                <div
+                  className="h-full rounded-full bg-rose-400/85 transition-all duration-300"
+                  style={{ width: `${(deadCount / links.length) * 100}%` }}
+                />
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Dense hairline-divided list */}
-        <div className="max-h-[210px] divide-y divide-white/[0.06] overflow-y-auto">
+        {/* Dense fluid-rounded list */}
+        <div className="lr-glass-subtle max-h-[206px] divide-y divide-white/[0.06] overflow-y-auto rounded-[18px] px-2.5 py-1">
+          <AnimatePresence mode="popLayout" initial={false}>
           {displayList.length === 0 ? (
             <div className="py-8 text-center text-xs text-zinc-500">
               {listFilter === 'dead'
@@ -331,8 +380,8 @@ export default function PopupApp() {
                   key={link.id}
                   type="button"
                   onClick={() => handleOpenExternal(safeDestination)}
-                  title={isResurrected ? `Open verified successor: ${safeDestination}` : `Open website: ${safeDestination}`}
-                  className="group flex w-full items-center gap-2.5 py-2 px-1 text-left transition-colors hover:bg-white/[0.03]"
+                  title={isResurrected ? 'Open verified successor' : 'Open saved link'}
+                  className="group flex w-full items-center gap-2.5 rounded-xl px-1.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
                 >
                   <SiteIcon url={safeDestination} title={link.title} size="sm" />
                   <div className="min-w-0 flex-1">
@@ -372,11 +421,12 @@ export default function PopupApp() {
               );
             })
           )}
+          </AnimatePresence>
         </div>
 
-        {/* Compact Save Form */}
-        <form onSubmit={handleSaveLink} className="space-y-2 border-t border-white/[0.08] pt-3">
-          <div className="lr-input-box flex items-center gap-2 rounded-md border border-white/10 bg-panel px-2.5 py-1.5 focus-within:border-accent">
+        {/* Fluid Pill-Shaped Save Form */}
+        <form onSubmit={handleSaveLink} className="space-y-2 border-t border-white/[0.08] pt-2.5">
+          <div className="lr-input-box lr-glass-subtle flex items-center gap-2 rounded-full px-3.5 py-1.5 focus-within:border-accent/60">
             <Icon name="link" className="h-3 w-3 shrink-0 text-zinc-500" />
             <input
               type="url"
@@ -384,7 +434,7 @@ export default function PopupApp() {
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="https://example.com"
-              className="w-full bg-transparent font-mono text-[11.5px] text-white placeholder:text-zinc-600 focus:outline-none"
+              className="w-full bg-transparent font-mono text-[11.5px] text-white placeholder:text-zinc-500 focus:outline-none"
             />
           </div>
 
@@ -394,17 +444,17 @@ export default function PopupApp() {
               value={titleInput}
               onChange={(e) => setTitleInput(e.target.value)}
               placeholder="Title (optional)"
-              className="min-w-0 flex-1 rounded-md border border-white/10 bg-panel px-2.5 py-1 text-xs text-white placeholder:text-zinc-600 focus:border-accent focus:outline-none"
+              className="lr-input-box lr-glass-subtle min-w-0 flex-1 rounded-full px-3.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-accent/60 focus:outline-none"
             />
             <select
               aria-label="Link category"
               value={category}
               onChange={(event) => setCategory(event.target.value)}
-              className="rounded-md border border-white/10 bg-panel px-2 py-1 text-xs text-zinc-300 outline-none focus:border-accent"
+              className="lr-input-box lr-glass-subtle rounded-full px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-accent/60"
             >
-              <option value="Auto">Auto</option>
+              <option value="Auto" className="bg-panel text-white">Auto</option>
               {LINK_CATEGORIES.map((item) => (
-                <option key={item} value={item}>{item}</option>
+                <option key={item} value={item} className="bg-panel text-white">{item}</option>
               ))}
             </select>
           </div>
@@ -412,7 +462,7 @@ export default function PopupApp() {
           <button
             type="submit"
             disabled={saving || !urlInput.trim()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-deep disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-medium text-white transition-all duration-150 hover:bg-accent-deep active:scale-[0.97] disabled:opacity-50"
           >
             <Icon name={saving ? 'refresh' : 'plus'} className={`h-3.5 w-3.5 ${saving ? 'animate-spin' : ''}`} />
             {saving ? 'Saving…' : 'Save & Check Link'}
@@ -423,19 +473,16 @@ export default function PopupApp() {
         <button
           type="button"
           onClick={handleOpenDashboard}
-          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white active:scale-[0.99]"
+          className="lr-glass-subtle flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-zinc-200 transition-all duration-150 hover:border-white/25 hover:bg-white/[0.09] hover:text-white active:scale-[0.97]"
         >
-          <Icon name="external" className="h-3.5 w-3.5" />
+          <Icon name="external" className="h-3.5 w-3.5 text-accent" />
           <span>Open Full Dashboard</span>
         </button>
 
         {/* Footer Metadata */}
-        <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-2.5 font-mono text-[10px] tabular-nums text-zinc-500">
+        <div className="flex items-center justify-between border-t border-white/[0.06] px-1 pt-2 font-mono text-[10px] tabular-nums text-zinc-500">
           <span>{links.length} saved links in vault</span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            {AUTO_SYNC_LABEL}
-          </span>
+          <span>{autoCheckLabel}</span>
         </div>
 
         <LeaveWarningModal
@@ -449,7 +496,8 @@ export default function PopupApp() {
         />
 
         <Toast toast={toast} />
-      </div>
+      </LiquidSurface>
     </div>
+    </MotionConfig>
   );
 }

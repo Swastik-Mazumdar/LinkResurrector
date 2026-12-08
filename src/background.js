@@ -1,11 +1,10 @@
 /** MV3 service worker: real, bounded recovery sweeps on the configured cadence. */
 
-import { checkAllLinks, checkLinkById, getSettings } from './services/linkService.js';
+import { checkAllLinks, checkLinkById, getCadenceDefinition, getSettings } from './services/linkService.js';
 
 const ALARM_NAME = 'lr-health-check';
-// 1 month (30 days) in minutes to avoid background rate-limit / IP-ban risk;
-// users can still run manual "Check Now" anytime.
-const CHECK_INTERVAL_MINUTES = 30 * 24 * 60; // 43,200 minutes
+// Default 1 month (30 days); Weekly (7 days) is the minimum safe cadence.
+const DEFAULT_CHECK_INTERVAL_MINUTES = 30 * 24 * 60; // 43,200 minutes
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const REDIRECT_TTL_MS = 30_000;
 const recentRedirects = new Map();
@@ -129,24 +128,42 @@ if (typeof chrome !== 'undefined' && chrome.webRequest?.onResponseStarted) {
   );
 }
 
+async function syncHealthCheckAlarm(cadenceId) {
+  let minutes = DEFAULT_CHECK_INTERVAL_MINUTES;
+  try {
+    const id = cadenceId ?? (await getSettings()).checkCadence;
+    minutes = getCadenceDefinition(id).minutes;
+  } catch {}
+  chrome.alarms.get(ALARM_NAME, (existing) => {
+    if (!existing || existing.periodInMinutes !== minutes) {
+      chrome.alarms.create(ALARM_NAME, { periodInMinutes: minutes });
+    }
+  });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
+  void syncHealthCheckAlarm();
 });
 
-// Self-heal: the alarm can be lost to cleared storage or a partial install,
-// and upgrades from older builds may still carry the old 30m period.
-chrome.alarms.get(ALARM_NAME, (existing) => {
-  if (!existing || existing.periodInMinutes !== CHECK_INTERVAL_MINUTES) {
-    chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
-  }
-});
+// Self-heal & sync alarm period with user's configured cadence.
+void syncHealthCheckAlarm();
+
+if (chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes.lr_settings?.newValue) {
+      void syncHealthCheckAlarm(changes.lr_settings.newValue.checkCadence);
+    }
+  });
+}
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) void runHealthCheck();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id && sender.id !== chrome.runtime.id) return false;
+  const extPrefix = chrome.runtime.getURL('');
+  if (sender.id !== chrome.runtime.id) return false;
+  if (sender.url && !sender.url.startsWith(extPrefix)) return false;
   if (!message || typeof message !== 'object') return false;
 
   if (message.type === 'LR_GET_REDIRECT') {
