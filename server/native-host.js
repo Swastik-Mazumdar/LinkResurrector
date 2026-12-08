@@ -4,9 +4,9 @@ import { createEngine, config } from './src/engine.js';
 import { createLogger } from './src/logger.js';
 import { createNativeDecoder, encodeNativeMessage } from './src/nativeProtocol.js';
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, mkdirSync, openSync, writeSync } from 'node:fs';
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { open, readFile, stat, unlink } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const logger = createLogger('native-host');
@@ -28,7 +28,7 @@ function getPrivateRuntimeDir() {
     mkdirSync(base, { recursive: true, mode: 0o700 });
     return base;
   } catch {
-    return tmpdir();
+    return null;
   }
 }
 
@@ -37,15 +37,31 @@ function getPrivateRuntimeDir() {
 const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
 const privateDir = getPrivateRuntimeDir();
 const lockPath = process.env.LR_LOCK_PATH
-  ?? join(privateDir, `linkresurrector-${uid}.lock`);
+  ?? (privateDir ? join(privateDir, `linkresurrector-${uid}.lock`) : null);
 
 /**
  * Content-free diagnostics: timestamps, PIDs and event kinds only — never
  * URLs or recovered data. Chrome discards the helper's stderr, so this
  * append-only log is the only way to see whether/why the process died.
  */
-const diagPath = join(privateDir, `linkresurrector-helper-diag-${uid}.log`);
+const diagPath = privateDir ? join(privateDir, `linkresurrector-helper-diag-${uid}.log`) : null;
+const daemonTokenPath = privateDir ? join(privateDir, 'daemon-session.token') : null;
+
+function readDaemonToken() {
+  if (!daemonTokenPath) return null;
+  try {
+    const info = lstatSync(daemonTokenPath);
+    if (!info.isFile() || info.size === 0 || info.size > 256) return null;
+    if (typeof process.getuid === 'function' && info.uid !== process.getuid()) return null;
+    if (process.platform !== 'win32' && (info.mode & 0o077) !== 0) return null;
+    const raw = readFileSync(daemonTokenPath, 'utf8').trim();
+    return /^[A-Za-z0-9_-]{32,128}$/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
 function diag(event, fields = {}) {
+  if (!diagPath) return;
   let fd = null;
   try {
     const flags =
@@ -94,7 +110,11 @@ async function handle(message) {
   diag('request', { type: message?.type ?? null });
   try {
     if (message.type === 'health') {
-      send({ requestId, type: 'done', result: { ok: true, version: '1.2.1', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth } });
+      send({ requestId, type: 'done', result: { ok: true, version: '1.3.0', runtime: 'native-messaging', searchCoverage: engine.coverage, mentionSources: engine.mentionSources, maxDepth: config.maxDepth, daemonToken: readDaemonToken() } });
+      return;
+    }
+    if (message.type === 'daemon_token') {
+      send({ requestId, type: 'done', result: { daemonToken: readDaemonToken() } });
       return;
     }
     const url = validUrl(message.url);
@@ -147,6 +167,7 @@ async function handle(message) {
 }
 
 async function acquireRecoveryLock() {
+  if (!lockPath) return null;
   const token = randomUUID();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {

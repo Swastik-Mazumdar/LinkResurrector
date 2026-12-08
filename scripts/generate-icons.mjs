@@ -1,179 +1,146 @@
 /**
- * Generates the MV3 action/extension icons (16/48/128 px) as pure-PNG files
- * with zero dependencies — a rounded obsidian badge with a crisp white
- * border and the bold crimson "LR" monogram.
- *
- * Run: npm run icons
+ * Generates LinkResurrector v1.3.0 extension icons (icon16.png, icon48.png, icon128.png)
+ * from public/icons/logo-mark.svg using the installed SVG renderer when available,
+ * with a pure-Node supersampled geometric fallback matching the split-bracket + bridge mark.
  */
-
-import { deflateSync } from 'node:zlib';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const OUT_DIR = path.join(ROOT, 'public', 'icons');
+const SVG_PATH = path.join(OUT_DIR, 'logo-mark.svg');
+const SIZES = [16, 48, 128];
 
-/* ---------- bitmap glyphs for the "LR" monogram (6x8 each) ---------- */
-const GLYPH_L = [
-  '100000',
-  '100000',
-  '100000',
-  '100000',
-  '100000',
-  '100000',
-  '100000',
-  '111111',
-];
-const GLYPH_R = [
-  '111110',
-  '100001',
-  '100001',
-  '111110',
-  '100010',
-  '100010',
-  '100010',
-  '100010',
-];
-
-const BG = [9, 9, 11, 255]; // #09090B
-const WHITE = [244, 244, 245, 255]; // #F4F4F5 border
-const RED = [239, 68, 68, 255]; // #EF4444 monogram
-
-function insideRoundedRect(x, y, size, radius, inset = 0) {
-  const min = inset;
-  const max = size - 1 - inset;
-  if (x < min || x > max || y < min || y > max) return false;
-  const rx = Math.min(x - min, max - x);
-  const ry = Math.min(y - min, max - y);
-  const corner = radius - inset;
-  if (rx >= corner || ry >= corner) return true;
-  const dx = corner - rx;
-  const dy = corner - ry;
-  return dx * dx + dy * dy <= corner * corner;
-}
-
-function drawIcon(size) {
-  const px = new Uint8Array(size * size * 4);
-  const radius = Math.round(size * 0.24);
-  const border = Math.max(1, Math.round(size * 0.055));
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if (!insideRoundedRect(x, y, size, radius)) continue;
-      const inBorder =
-        !insideRoundedRect(x, y, size, radius, border) ||
-        x <= 0 ||
-        y <= 0 ||
-        x >= size - 1 ||
-        y >= size - 1;
-      const color = inBorder ? WHITE : BG;
-      const i = (y * size + x) * 4;
-      px[i] = color[0];
-      px[i + 1] = color[1];
-      px[i + 2] = color[2];
-      px[i + 3] = color[3];
-    }
-  }
-
-  if (size >= 32) {
-    // Cell scale that fits the 13x8 monogram inside the safe area.
-    const safe = size - border * 2 - Math.round(size * 0.08);
-    const cell = Math.max(1, Math.min(Math.floor(safe / 13), Math.floor(safe / 8)));
-    const gridW = 13 * cell;
-    const gridH = 8 * cell;
-    const x0 = Math.round((size - gridW) / 2);
-    const y0 = Math.round((size - gridH) / 2);
-
-    const stamp = (glyph, colOffset) => {
-      for (let gy = 0; gy < glyph.length; gy++) {
-        for (let gx = 0; gx < glyph[gy].length; gx++) {
-          if (glyph[gy][gx] !== '1') continue;
-          for (let py = 0; py < cell; py++) {
-            for (let pxx = 0; pxx < cell; pxx++) {
-              const x = x0 + (colOffset + gx) * cell + pxx;
-              const y = y0 + gy * cell + py;
-              if (x < 0 || x >= size || y < 0 || y >= size) continue;
-              const i = (y * size + x) * 4;
-              px[i] = RED[0];
-              px[i + 1] = RED[1];
-              px[i + 2] = RED[2];
-              px[i + 3] = RED[3];
-            }
-          }
-        }
-      }
-    };
-    stamp(GLYPH_L, 0);
-    stamp(GLYPH_R, 7); // 6 glyph cols + 1 col gap
-  } else {
-    // Tiny sizes: draw a bold crimson pulse bar instead of unreadable glyphs.
-    const barH = Math.max(2, Math.round(size * 0.16));
-    const barW = Math.round(size * 0.5);
-    const yStart = Math.round((size - barH) / 2);
-    const xStart = Math.round((size - barW) / 2);
-    for (let y = yStart; y < yStart + barH; y++) {
-      for (let x = xStart; x < xStart + barW; x++) {
-        const i = (y * size + x) * 4;
-        px[i] = RED[0];
-        px[i + 1] = RED[1];
-        px[i + 2] = RED[2];
-        px[i + 3] = RED[3];
-      }
-    }
-  }
-  return px;
-}
-
-/* ---------- minimal PNG encoder (RGBA, filter 0, zlib) ---------- */
-const CRC_TABLE = (() => {
-  const table = new Int32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c;
-  }
-  return table;
-})();
+const RENDER_PY = path.join(
+  process.env.HOME || '',
+  '.gemini/config/skills/logo-design/scripts/render_png.py'
+);
 
 function crc32(buf) {
   let c = 0xffffffff;
-  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  }
   return (c ^ 0xffffffff) >>> 0;
 }
 
 function chunk(type, data) {
   const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
+  len.writeUInt32BE(data.length, 0);
+  const t = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crcBuf]);
 }
 
-function encodePNG(size, pixels) {
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+function encodePNG(width, height, rgba) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // color type RGBA
-  const stride = size * 4;
-  const raw = Buffer.alloc((stride + 1) * size);
-  for (let y = 0; y < size; y++) {
-    raw[y * (stride + 1)] = 0; // filter: none
-    Buffer.from(pixels.buffer, y * stride, stride).copy(raw, y * (stride + 1) + 1);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (stride + 1)] = 0;
+    rgba.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
   }
-  return Buffer.concat([
-    signature,
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  const idat = zlib.deflateSync(raw, { level: 9 });
+  return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
 }
 
-mkdirSync(OUT_DIR, { recursive: true });
-for (const size of [16, 48, 128]) {
-  const file = join(OUT_DIR, `icon${size}.png`);
-  writeFileSync(file, encodePNG(size, drawIcon(size)));
-  console.log(`✓ public/icons/icon${size}.png`);
+function inRoundedRect(nx, ny, x0, y0, w, h, r) {
+  const cx = Math.max(x0 + r, Math.min(x0 + w - r, nx));
+  const cy = Math.max(y0 + r, Math.min(y0 + h - r, ny));
+  const dx = nx - cx;
+  const dy = ny - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function renderFallback(size) {
+  const ss = 4;
+  const rgba = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      let aSum = 0;
+      for (let sy = 0; sy < ss; sy++) {
+        for (let sx = 0; sx < ss; sx++) {
+          const nx = ((x + (sx + 0.5) / ss) / size) * 128;
+          const ny = ((y + (sy + 0.5) / ss) / size) * 128;
+          if (!inRoundedRect(nx, ny, 4, 4, 120, 120, 28)) continue;
+
+          let pr = 12;
+          let pg = 14;
+          let pb = 18;
+
+          const leftBracket =
+            inRoundedRect(nx, ny, 24, 34, 10, 60, 5) ||
+            inRoundedRect(nx, ny, 24, 34, 28, 10, 5) ||
+            inRoundedRect(nx, ny, 24, 84, 28, 10, 5);
+          const rightBracket =
+            inRoundedRect(nx, ny, 94, 34, 10, 60, 5) ||
+            inRoundedRect(nx, ny, 76, 34, 28, 10, 5) ||
+            inRoundedRect(nx, ny, 76, 84, 28, 10, 5);
+          const bridge = inRoundedRect(nx, ny, 44, 59, 40, 10, 5);
+
+          if (leftBracket || rightBracket) {
+            pr = 244;
+            pg = 244;
+            pb = 245;
+          } else if (bridge) {
+            pr = 56;
+            pg = 189;
+            pb = 248;
+          }
+
+          rSum += pr;
+          gSum += pg;
+          bSum += pb;
+          aSum += 255;
+        }
+      }
+      const n = ss * ss;
+      const idx = (y * size + x) * 4;
+      rgba[idx] = Math.round(rSum / n);
+      rgba[idx + 1] = Math.round(gSum / n);
+      rgba[idx + 2] = Math.round(bSum / n);
+      rgba[idx + 3] = Math.round(aSum / n);
+    }
+  }
+  return encodePNG(size, size, rgba);
+}
+
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+let renderedWithSvg = false;
+if (fs.existsSync(SVG_PATH) && fs.existsSync(RENDER_PY)) {
+  try {
+    for (const size of SIZES) {
+      const out = path.join(OUT_DIR, `icon${size}.png`);
+      execFileSync('python3', [RENDER_PY, SVG_PATH, '--size', String(size), '--out', out], {
+        stdio: 'pipe',
+      });
+      console.log(`Generated ${path.relative(ROOT, out)} from logo-mark.svg (${size}x${size})`);
+    }
+    renderedWithSvg = true;
+  } catch {
+    renderedWithSvg = false;
+  }
+}
+
+if (!renderedWithSvg) {
+  for (const size of SIZES) {
+    const out = path.join(OUT_DIR, `icon${size}.png`);
+    fs.writeFileSync(out, renderFallback(size));
+    console.log(`Generated ${path.relative(ROOT, out)} (${size}x${size})`);
+  }
 }

@@ -12,21 +12,39 @@
  */
 
 import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { LrError, ERROR_CODES } from '../util/errors.js';
 import { parseAndValidateUrl } from '../util/url.js';
 
 export function createApiServer(deps) {
-  const { jobStore, jobRunner, verifyUrl, search, mentions = null, config, logger } = deps;
+  const { jobStore, jobRunner, verifyUrl, search, mentions = null, config, logger, authToken } = deps;
+  const sessionToken = typeof authToken === 'string' && authToken.length > 0
+    ? authToken
+    : randomBytes(32).toString('hex');
 
   const rateBuckets = new Map(); // ip -> { count, windowStart }
 
-  return http.createServer((request, response) => {
+  const server = http.createServer((request, response) => {
     const ip = clientIpOf(request);
-    const url = new URL(request.url ?? '/', 'http://localhost');
+    let url;
+    try {
+      url = new URL(request.url ?? '/', 'http://localhost');
+    } catch {
+      setSecurityHeaders(response);
+      return sendError(response, new LrError(ERROR_CODES.BAD_REQUEST, 'Malformed request URL.', { status: 400 }));
+    }
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
-    const hostHeader = String(request.headers.host || '').split(':')[0].toLowerCase().replace(/^\[|\]$/g, '');
-    if (hostHeader && !['127.0.0.1', 'localhost', '::1'].includes(hostHeader)) {
+    const rawHost = request.headers.host;
+    let hostHeader = '';
+    if (typeof rawHost === 'string' && rawHost.trim().length > 0 && !/[\s/@\\]/.test(rawHost)) {
+      try {
+        hostHeader = new URL(`http://${rawHost.trim()}`).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      } catch {
+        hostHeader = '';
+      }
+    }
+    if (!hostHeader || !['127.0.0.1', 'localhost', '::1'].includes(hostHeader)) {
       return sendError(response, new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Host header is not allowed.', { status: 403 }));
     }
 
@@ -43,37 +61,50 @@ export function createApiServer(deps) {
       return;
     }
 
-    if (request.method === 'GET' && path === '/api/health') {
-      return sendJson(response, 200, {
-        ok: true,
-        service: 'linkresurrector-engine',
-        runtime: 'daemon',
-        version: '1.2.1',
-        uptimeSeconds: Math.round(process.uptime()),
-        providers: {
-          search: {
-            configured: search.coverage === 'full',
-            coverage: search.coverage,
-            providers: search.configuredProviders,
-          },
-          mentions: {
-            sources: mentions ?? [],
-          },
-          wayback: {
-            endpoint: config.wayback.cdxEndpoint,
-          },
-        },
-        limits: {
-          maxDepth: config.maxDepth,
-          timeBudgetMs: config.timeBudgetMs,
-          maxCandidatesPerGeneration: config.maxCandidatesPerGeneration,
-        },
-      });
-    }
-
     if (path.startsWith('/api/')) {
+      if (!isValidBearerToken(request.headers.authorization, sessionToken)) {
+        return sendError(
+          response,
+          new LrError(ERROR_CODES.SECURITY_BLOCKED, 'Missing or invalid bearer token.', { status: 401 }),
+          { 'www-authenticate': 'Bearer realm="LinkResurrector"' }
+        );
+      }
+
+      if (request.method === 'GET' && path === '/api/health') {
+        return sendJson(response, 200, {
+          ok: true,
+          service: 'linkresurrector-engine',
+          runtime: 'daemon',
+          version: '1.3.0',
+          uptimeSeconds: Math.round(process.uptime()),
+          providers: {
+            search: {
+              configured: search.coverage === 'full',
+              coverage: search.coverage,
+              providers: search.configuredProviders,
+            },
+            mentions: {
+              sources: mentions ?? [],
+            },
+            wayback: {
+              endpoint: config.wayback.cdxEndpoint,
+            },
+          },
+          limits: {
+            maxDepth: config.maxDepth,
+            timeBudgetMs: config.timeBudgetMs,
+            maxCandidatesPerGeneration: config.maxCandidatesPerGeneration,
+          },
+        });
+      }
+
       if (!checkRateLimit(ip)) {
-        return sendError(response, new LrError(ERROR_CODES.RATE_LIMITED, 'Too many requests — slow down.', { status: 429 }));
+        const retryAfterSec = String(Math.max(1, Math.ceil((config.rateLimitWindowMs ?? 60_000) / 1000)));
+        return sendError(
+          response,
+          new LrError(ERROR_CODES.RATE_LIMITED, 'Too many requests — slow down.', { status: 429 }),
+          { 'retry-after': retryAfterSec }
+        );
       }
 
       // POST /api/resurrect
@@ -117,6 +148,13 @@ export function createApiServer(deps) {
         if (!job) {
           return sendError(response, new LrError(ERROR_CODES.JOB_NOT_FOUND, 'Unknown job id.', { status: 404 }));
         }
+        if (typeof jobStore.canSubscribe === 'function' && !jobStore.canSubscribe(job.id)) {
+          return sendError(
+            response,
+            new LrError(ERROR_CODES.RATE_LIMITED, 'Too many active SSE subscribers for this job.', { status: 429 }),
+            { 'retry-after': '5' }
+          );
+        }
         response.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
@@ -125,6 +163,10 @@ export function createApiServer(deps) {
         });
         response.write(': connected\n\n');
         const unsubscribe = jobStore.subscribe(job.id, response);
+        if (!unsubscribe) {
+          response.end();
+          return;
+        }
         const keepAlive = setInterval(() => {
           try {
             response.write(': keepalive\n\n');
@@ -168,7 +210,7 @@ export function createApiServer(deps) {
         res.setHeader('vary', 'Origin');
       }
       res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
-      res.setHeader('access-control-allow-headers', 'content-type');
+      res.setHeader('access-control-allow-headers', 'content-type, authorization');
       res.setHeader('access-control-max-age', '86400');
     }
 
@@ -192,6 +234,9 @@ export function createApiServer(deps) {
       return bucket.count <= config.rateLimitMax;
     }
   });
+
+  server.authToken = sessionToken;
+  return server;
 
   function readJsonBody(request, response, handler) {
     const chunks = [];
@@ -240,6 +285,16 @@ export function createApiServer(deps) {
   }
 }
 
+function isValidBearerToken(authHeader, expectedToken) {
+  if (typeof authHeader !== 'string' || !expectedToken) return false;
+  const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
+  if (!match) return false;
+  const providedBuf = Buffer.from(match[1], 'utf8');
+  const expectedBuf = Buffer.from(expectedToken, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
 function setSecurityHeaders(response) {
   response.setHeader('x-content-type-options', 'nosniff');
   response.setHeader('x-frame-options', 'DENY');
@@ -248,7 +303,8 @@ function setSecurityHeaders(response) {
 }
 
 function hasForbiddenKey(value, depth = 0) {
-  if (depth > 16 || !value || typeof value !== 'object') return false;
+  if (depth > 16) return true;
+  if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value)) {
     return value.some((item) => hasForbiddenKey(item, depth + 1));
   }
@@ -259,16 +315,17 @@ function hasForbiddenKey(value, depth = 0) {
   return false;
 }
 
-function sendJson(response, status, payload) {
+function sendJson(response, status, payload, extraHeaders = {}) {
   if (response.writableEnded || response.headersSent) return;
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...extraHeaders,
   });
   response.end(JSON.stringify(payload));
 }
 
-function sendError(response, error) {
+function sendError(response, error, extraHeaders = {}) {
   const status = error.status ?? 500;
   const payload = {
     error:
@@ -280,7 +337,7 @@ function sendError(response, error) {
     // Unexpected errors are logged; structured validation errors are not noise.
     console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', component: 'api', message: payload.error.message, stack: error?.stack }));
   }
-  sendJson(response, status, payload);
+  sendJson(response, status, payload, extraHeaders);
 }
 
 function clientIpOf(request) {

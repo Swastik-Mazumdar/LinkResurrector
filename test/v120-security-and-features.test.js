@@ -111,14 +111,14 @@ test('SECURITY [WHITELIST-02]: deleting a saved link prunes its orphaned whiteli
   }
 });
 
-test('SECURITY [UI-INVARIANTS]: dead links locked, leave-warning modal active, Resurrector simplified, HD wallpaper unblurred, version 1.2.1', () => {
+test('SECURITY [UI-INVARIANTS]: dead links locked, leave-warning modal active, Resurrector simplified, HD wallpaper unblurred, version 1.3.0', () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
   const manifest = JSON.parse(read('public/manifest.json'));
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(manifest.version, '1.2.1');
-  assert.equal(manifest.version_name, '1.2.1');
-  assert.equal(pkg.version, '1.2.1');
+  assert.equal(manifest.version, '1.3.0');
+  assert.equal(manifest.version_name, '1.3.0');
+  assert.equal(pkg.version, '1.3.0');
 
   const dashboard = read('src/dashboard/DashboardApp.jsx');
   const popup = read('src/popup/PopupApp.jsx');

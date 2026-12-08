@@ -13,6 +13,7 @@ import { createLogger } from '../logger.js';
 import { LrError, ERROR_CODES } from '../util/errors.js';
 
 const MAX_EVENTS_PER_JOB = 500;
+const MAX_SSE_SUBSCRIBERS_PER_JOB = 10;
 
 export function createJobStore({ config, logger = createLogger('jobs') } = {}) {
   const jobs = new Map(); // id -> job
@@ -34,7 +35,7 @@ export function createJobStore({ config, logger = createLogger('jobs') } = {}) {
       }
     }
     while (jobs.size > config.maxJobs) {
-      const oldest = [...jobs.entries()].sort((a, b) => a.createdAt - b.createdAt)[0];
+      const oldest = [...jobs.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
       if (!oldest) break;
       jobs.delete(oldest[0]);
       subscribers.delete(oldest[0]);
@@ -149,12 +150,21 @@ export function createJobStore({ config, logger = createLogger('jobs') } = {}) {
     };
   }
 
+  function subscriberCount(id) {
+    return subscribers.get(id)?.size ?? 0;
+  }
+
+  function canSubscribe(id) {
+    return subscriberCount(id) < MAX_SSE_SUBSCRIBERS_PER_JOB;
+  }
+
   /**
    * Subscribes an SSE response. Replays the buffered event log first
    * (progress frames + terminal frame when already finished).
-   * Returns an unsubscribe function.
+   * Returns an unsubscribe function, or null if the per-job cap is reached.
    */
   function subscribe(id, response) {
+    if (!canSubscribe(id)) return null;
     if (!subscribers.has(id)) subscribers.set(id, new Set());
     const set = subscribers.get(id);
     set.add(response);
@@ -176,5 +186,5 @@ export function createJobStore({ config, logger = createLogger('jobs') } = {}) {
     return () => set.delete(response);
   }
 
-  return { createJob, get, publicJob, subscribe };
+  return { createJob, get, publicJob, subscribe, canSubscribe, subscriberCount };
 }

@@ -1,42 +1,44 @@
-import { motion } from 'framer-motion';
-import Icon from './Icon.jsx';
-import AnimatedNumber from './AnimatedNumber.jsx';
+import LiquidSurface from './LiquidSurface.jsx';
 
-const EASE = [0.22, 1, 0.36, 1];
+export default function StatCard({ label, value, hint, sub, tone = 'default', active = false, onClick }) {
+  const caption = hint ?? sub;
+  const toneClass =
+    tone === 'accent'
+      ? 'text-sky-300'
+      : tone === 'danger'
+        ? 'text-rose-400'
+        : tone === 'ok'
+          ? 'text-emerald-400'
+          : 'text-white';
 
-/**
- * Flush architectural metric cell used inside unified hairline summary strips.
- */
-export default function StatCard({ label, value, icon, sub, tone = 'default' }) {
-  const danger = tone === 'danger';
+  const baseClass = `group rounded-2xl px-4 py-3.5 text-left transition-all duration-150 ${
+    active
+      ? 'border-accent/50 bg-accent/[0.08]'
+      : onClick
+        ? 'cursor-pointer hover:border-white/20 active:scale-[0.985]'
+        : ''
+  }`;
 
-  return (
-    <motion.div
-      variants={{
-        hidden: { opacity: 0, y: 6 },
-        show: { opacity: 1, y: 0, transition: { duration: 0.22, ease: EASE } },
-      }}
-      className="flex flex-col justify-between px-4 py-3.5"
-    >
-      <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-400">
-        {icon && (
-          <Icon
-            name={icon}
-            className={`h-3.5 w-3.5 ${danger ? 'text-rose-400/80' : 'text-zinc-500'}`}
-          />
-        )}
-        <span>{label}</span>
+  const content = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11.5px] font-medium text-zinc-400">{label}</span>
+        {active && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
       </div>
-      <div className="mt-2 flex items-baseline gap-2.5">
-        <span
-          className={`text-2xl font-semibold tracking-tight tabular-nums ${
-            danger ? 'text-rose-400' : 'text-white'
-          }`}
-        >
-          <AnimatedNumber value={value} />
-        </span>
-        {sub && <span className="text-[11px] text-zinc-500">{sub}</span>}
+      <div className={`mt-2 text-[26px] font-semibold leading-none tracking-[-0.03em] tabular-nums ${toneClass}`}>
+        {value}
       </div>
-    </motion.div>
+      {caption && <div className="mt-1.5 truncate text-[11px] text-zinc-500">{caption}</div>}
+    </>
   );
+
+  if (onClick) {
+    return (
+      <LiquidSurface as="button" type="button" tilt onClick={onClick} className={baseClass}>
+        {content}
+      </LiquidSurface>
+    );
+  }
+
+  return <LiquidSurface tilt className={baseClass}>{content}</LiquidSurface>;
 }

@@ -23,20 +23,20 @@ import { ERROR_CODES, LrError } from '../../server/src/util/errors.js';
 
 const BROWSER_ENGINE_CONFIG = {
   maxDepth: 4,
-  timeBudgetMs: 75_000,
+  timeBudgetMs: 60_000,
   maxCandidatesPerGeneration: 6,
   maxAlternativeBranches: 3,
   maxSnapshotsAnalyzed: 3,
-  fetchTimeoutMs: 7_000,
-  maxResponseBytes: 2 * 1024 * 1024,
+  fetchTimeoutMs: 6_500,
+  maxResponseBytes: 256 * 1024,
   maxRedirects: 5,
   minConfidenceToRecurse: 60,
   minConfidenceVerified: 80,
-  cacheTtlMs: 10 * 60_000,
+  cacheTtlMs: 15 * 60_000,
   wayback: {
     cdxEndpoint: 'https://web.archive.org/cdx/search/cdx',
     webEndpoint: 'https://web.archive.org/web/',
-    minIntervalMs: 800,
+    minIntervalMs: 200,
     maxCdxRows: 25,
   },
   mentions: {
@@ -68,34 +68,64 @@ function assertBrowserHostSafe(parsedUrl, allowPrivate = false) {
   }
 }
 
+const dohCache = new Map();
+const DOH_TTL_MS = 60_000;
+
 async function resolveHostIpsViaDoH(host) {
+  const cached = dohCache.get(host);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.ips;
+  }
+
   const ips = [];
-  for (const rrType of ['A', 'AAAA']) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort('timeout'), 2000);
-    try {
-      const res = await globalThis.fetch(
-        `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${rrType}`,
-        {
-          headers: { accept: 'application/dns-json' },
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          cache: 'no-store',
-          signal: controller.signal,
+  let minTtlSec = 60;
+  let allOk = true;
+  await Promise.all(
+    ['A', 'AAAA'].map(async (rrType) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort('timeout'), 600);
+      try {
+        const res = await globalThis.fetch(
+          `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${rrType}`,
+          {
+            headers: { accept: 'application/dns-json' },
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok) {
+          allOk = false;
+          return;
         }
-      );
-      if (!res.ok) continue;
-      const data = await res.json();
-      for (const ans of data?.Answer ?? []) {
-        if ((ans?.type === 1 || ans?.type === 28) && typeof ans?.data === 'string') {
-          ips.push(ans.data.trim());
+        const data = await res.json();
+        if (typeof data?.Status === 'number' && data.Status !== 0 && data.Status !== 3) {
+          allOk = false;
+          return;
         }
+        for (const ans of data?.Answer ?? []) {
+          if ((ans?.type === 1 || ans?.type === 28) && typeof ans?.data === 'string') {
+            ips.push(ans.data.trim());
+            if (typeof ans.TTL === 'number' && Number.isFinite(ans.TTL)) {
+              minTtlSec = Math.min(minTtlSec, Math.max(0, ans.TTL));
+            }
+          }
+        }
+      } catch {
+        allOk = false;
+      } finally {
+        clearTimeout(timer);
       }
-    } catch {
-      // DoH best-effort pre-check; connect-time webRequest IP check still enforces onResponseStarted
-    } finally {
-      clearTimeout(timer);
-    }
+    })
+  );
+
+  if (!allOk) return null;
+
+  const ttlMs = Math.min(DOH_TTL_MS, minTtlSec * 1000);
+  if (ips.length > 0 && ttlMs > 0) {
+    if (dohCache.size > 200) dohCache.clear();
+    dohCache.set(host, { ips, expiresAt: Date.now() + ttlMs });
   }
   return ips;
 }
@@ -106,7 +136,9 @@ async function assertBrowserDnsSafe(parsedUrl, allowPrivate, options) {
   if (!host || isIpLiteralHost(host)) return;
 
   let ips = null;
+  let doHChecked = false;
   if (typeof options?._resolveHostIps === 'function') {
+    doHChecked = true;
     ips = await options._resolveHostIps(host);
   } else if (
     typeof chrome !== 'undefined' &&
@@ -114,7 +146,15 @@ async function assertBrowserDnsSafe(parsedUrl, allowPrivate, options) {
     !options?._fetch &&
     host !== 'dns.google'
   ) {
+    doHChecked = true;
     ips = await resolveHostIpsViaDoH(host);
+  }
+
+  if (doHChecked && !Array.isArray(ips)) {
+    throw new LrError(
+      ERROR_CODES.SECURITY_BLOCKED,
+      `Could not safely resolve DNS for ${host}`
+    );
   }
 
   if (Array.isArray(ips)) {
@@ -423,7 +463,7 @@ export function getBrowserEngine() {
     async health() {
       return {
         ok: true,
-        version: '1.2.1',
+        version: '1.3.0',
         runtime: 'extension-builtin',
         searchCoverage: 'reduced',
         mentionSources: mentions.sources,
@@ -456,4 +496,143 @@ export function getBrowserEngine() {
   };
 
   return cachedEngine;
+}
+
+const HEAD_RETRY_STATUSES = new Set([403, 405, 503]);
+const RESTRICTED_LIVE_STATUSES = new Set([401, 403, 429]);
+const PROBE_TIMEOUT_MS = 6_000;
+
+/**
+ * Lightweight URL reachability & redirect probe for bulk vault checks.
+ * Uses HEAD first with redirect: 'follow' and falls back to an aborted-body GET
+ * on 403/405/503 so headers, status, and finalUrl resolve without downloading bodies.
+ */
+export async function lightweightProbeUrl(rawUrl, options = {}) {
+  const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
+  const maxRedirects = options.maxRedirects ?? 5;
+  const allowPrivate = Boolean(options.allowPrivateForTesting);
+  const fetchFn = options._fetch ?? globalThis.fetch;
+
+  const initialParsed = parseAndValidateUrl(String(rawUrl));
+  let current = initialParsed;
+  const visited = new Set();
+
+  const sendSingleHop = async (targetUrl, method) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+    try {
+      const res = await fetchFn(targetUrl, {
+        method,
+        redirect: 'manual',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+
+      const connectedIp = await lookupConnectedIp(targetUrl, options);
+      if (!allowPrivate && connectedIp && isPrivateIp(connectedIp)) {
+        try { await res.body?.cancel?.(); } catch {}
+        controller.abort('ssrf_blocked');
+        throw new LrError(
+          ERROR_CODES.SECURITY_BLOCKED,
+          `Refusing response from private/loopback IP: ${connectedIp}`
+        );
+      }
+
+      const headerLoc = typeof res.headers?.get === 'function' ? res.headers.get('location') : null;
+      const isOpaqueRedirect = res.type === 'opaqueredirect' || res.status === 0;
+      const isExplicitRedirect = res.status >= 300 && res.status < 400;
+      let redirectLocation = headerLoc;
+      if (!redirectLocation && (isOpaqueRedirect || isExplicitRedirect)) {
+        const captured = await lookupCapturedRedirect(targetUrl, options);
+        redirectLocation = captured?.location ?? null;
+      }
+
+      const snapshot = {
+        status: res.status,
+        ok: res.ok,
+        url: res.url || targetUrl,
+        isRedirect: Boolean(redirectLocation) || isOpaqueRedirect || isExplicitRedirect,
+        redirectLocation,
+      };
+      try { await res.body?.cancel?.(); } catch {}
+      if (method === 'GET') controller.abort('headers_received');
+      return snapshot;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let finalSnapshot = null;
+
+    for (let hop = 0; hop <= maxRedirects; hop += 1) {
+      if (visited.has(current.href)) {
+        throw new LrError(ERROR_CODES.REDIRECT_LOOP, 'Redirect loop detected.');
+      }
+      visited.add(current.href);
+
+      assertBrowserHostSafe(current, allowPrivate);
+      await assertBrowserDnsSafe(current, allowPrivate, options);
+
+      let hopRes;
+      try {
+        hopRes = await sendSingleHop(current.href, 'HEAD');
+        if (HEAD_RETRY_STATUSES.has(hopRes.status)) {
+          hopRes = await sendSingleHop(current.href, 'GET');
+        }
+      } catch (err) {
+        if (err instanceof LrError || err?.name === 'TimeoutError' || err?.name === 'AbortError' || err === 'timeout') {
+          throw err;
+        }
+        hopRes = await sendSingleHop(current.href, 'GET');
+      }
+
+      if (hopRes.isRedirect) {
+        const nextRaw = hopRes.redirectLocation || (hopRes.url && hopRes.url !== current.href ? hopRes.url : null);
+        if (!nextRaw) {
+          finalSnapshot = hopRes;
+          break;
+        }
+        if (hop >= maxRedirects) {
+          throw new LrError(ERROR_CODES.TOO_MANY_REDIRECTS, `Exceeded ${maxRedirects} redirects.`);
+        }
+        current = parseAndValidateUrl(new URL(nextRaw, current.href).href);
+        continue;
+      }
+
+      finalSnapshot = hopRes;
+      break;
+    }
+
+    const finalParsed = parseAndValidateUrl(finalSnapshot?.url || current.href);
+    assertBrowserHostSafe(finalParsed, allowPrivate);
+    await assertBrowserDnsSafe(finalParsed, allowPrivate, options);
+
+    const origHost = initialParsed.hostname.toLowerCase().replace(/^www\./, '');
+    const finalHost = finalParsed.hostname.toLowerCase().replace(/^www\./, '');
+    const crossDomainRedirect = origHost !== finalHost;
+    const status = finalSnapshot?.status ?? null;
+    const live = status !== null && ((status >= 200 && status < 400) || RESTRICTED_LIVE_STATUSES.has(status));
+
+    return {
+      ok: live,
+      status,
+      finalUrl: finalParsed.href,
+      crossDomainRedirect,
+      timedOut: false,
+      errorCode: null,
+    };
+  } catch (err) {
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err === 'timeout';
+    return {
+      ok: false,
+      status: null,
+      finalUrl: current.href,
+      crossDomainRedirect: false,
+      timedOut,
+      errorCode: err?.code ?? (timedOut ? 'TIMEOUT' : 'NETWORK_ERROR'),
+    };
+  }
 }

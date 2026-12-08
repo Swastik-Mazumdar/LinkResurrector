@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import SiteIcon from '../components/SiteIcon.jsx';
+import LiquidSurface from '../components/LiquidSurface.jsx';
 import { shortenUrl, timeAgo } from '../lib/format.js';
 import { LINK_CATEGORIES, normalizeWhitelistUrl } from '../services/linkService.js';
 
@@ -23,15 +24,15 @@ const NO_COPY_HANDLERS = {
  */
 export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExternal }) {
   return (
-    <div className="lr-surface overflow-x-auto rounded-md">
+    <LiquidSurface className="overflow-x-auto rounded-2xl">
       <table className="w-full text-left text-[13px]">
         <thead>
-          <tr className="border-b border-white/[0.08] text-[11px] font-medium text-zinc-500">
-            <th className="px-3 py-2 font-medium">Destination</th>
-            <th className="px-3 py-2 font-medium">Status</th>
-            <th className="px-3 py-2 font-medium">Category</th>
-            <th className="px-3 py-2 font-medium">Checked</th>
-            <th className="px-3 py-2 text-right font-medium">Actions</th>
+          <tr className="border-b border-white/[0.08] bg-white/[0.02] text-[11px] font-medium text-zinc-400">
+            <th className="px-4 py-2.5 font-medium">Destination</th>
+            <th className="px-3 py-2.5 font-medium">Status</th>
+            <th className="px-3 py-2.5 font-medium">Category</th>
+            <th className="px-3 py-2.5 font-medium">Checked</th>
+            <th className="px-4 py-2.5 text-right font-medium">Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.06]">
@@ -173,7 +174,7 @@ export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExt
                     )}
                   </td>
 
-                  <td className="px-3 py-3 text-right align-middle">
+                  <td className="px-4 py-3 text-right align-middle">
                     <div className="flex items-center justify-end gap-1 opacity-75 transition-opacity group-hover:opacity-100">
                       {link.status !== 'checking' && !isDead && safeDestination && (
                         <button
@@ -181,7 +182,7 @@ export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExt
                           onClick={() => onOpenExternal?.(safeDestination)}
                           title={isResurrected ? 'Open verified successor' : 'Open saved website'}
                           aria-label={isResurrected ? `Open verified successor for ${link.title}` : `Open saved website: ${link.title}`}
-                          className="rounded p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+                          className="rounded-lg p-1.5 text-zinc-400 transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-[0.95]"
                         >
                           <Icon name="external" className="h-3.5 w-3.5" />
                         </button>
@@ -191,7 +192,7 @@ export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExt
                         onClick={() => onDelete(link.id)}
                         aria-label={`Delete ${link.title}`}
                         title="Delete link"
-                        className="rounded p-1.5 text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                        className="rounded-lg p-1.5 text-zinc-500 transition-all duration-150 hover:bg-rose-500/15 hover:text-rose-400 active:scale-[0.95]"
                       >
                         <Icon name="trash" className="h-3.5 w-3.5" />
                       </button>
@@ -203,6 +204,6 @@ export default function LinkTable({ links, onDelete, onUpdateCategory, onOpenExt
           </AnimatePresence>
         </tbody>
       </table>
-    </div>
+    </LiquidSurface>
   );
 }

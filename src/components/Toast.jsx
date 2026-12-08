@@ -1,30 +1,29 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import Icon from './Icon.jsx';
 
-const EASE = [0.22, 1, 0.36, 1];
+export default function Toast({ toast, message }) {
+  const text = toast?.message ?? message;
+  const isError = toast?.tone === 'error';
 
-/** Understated transient notification strip. */
-export default function Toast({ toast }) {
   return (
     <AnimatePresence>
-      {toast && (
+      {text && (
         <motion.div
-          key={toast.id}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 6 }}
-          transition={{ duration: 0.2, ease: EASE }}
-          className={`fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium shadow-modal backdrop-blur-md ${
-            toast.tone === 'danger'
-              ? 'border-rose-500/40 bg-elevated text-rose-300'
-              : 'border-white/15 bg-elevated text-white'
+          role="status"
+          aria-live="polite"
+          initial={{ opacity: 0, y: 12, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.97 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className={`lr-glass fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium shadow-modal ${
+            isError ? 'border-rose-500/35 text-rose-200' : 'text-zinc-100'
           }`}
         >
           <Icon
-            name={toast.tone === 'danger' ? 'x-circle' : 'check'}
-            className="h-3.5 w-3.5 shrink-0"
+            name={isError ? 'alert-triangle' : 'check'}
+            className={`h-3.5 w-3.5 ${isError ? 'text-rose-400' : 'text-accent'}`}
           />
-          {toast.message}
+          <span>{text}</span>
         </motion.div>
       )}
     </AnimatePresence>

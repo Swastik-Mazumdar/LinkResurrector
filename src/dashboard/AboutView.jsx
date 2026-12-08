@@ -1,35 +1,14 @@
-import { motion } from 'framer-motion';
 import Logo from '../components/Logo.jsx';
-
-const EASE = [0.22, 1, 0.36, 1];
+import LiquidSurface from '../components/LiquidSurface.jsx';
 
 export default function AboutView() {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: EASE }}
-      className="lr-surface flex min-h-[58vh] flex-col items-center justify-center rounded-md py-12 text-center"
-    >
-      <Logo size="xl" showWordmark={false} glow />
-
-      <div className="mt-6 space-y-1.5">
-        <h2 className="text-xl font-semibold tracking-tight text-white">
-          LinkResurrector
-        </h2>
-        <p className="font-mono text-xs tabular-nums text-zinc-400">
-          Version 1.2.1
-        </p>
-        <p className="pt-1 text-xs text-zinc-500">
-          Autonomous link archival, migration verification, and exit navigation guard.
-        </p>
-      </div>
-
-      <div className="my-6 h-px w-16 bg-white/10" />
-
-      <p className="text-xs font-medium text-zinc-400">
-        Built by Swastik Mazumdar
-      </p>
-    </motion.div>
+    <LiquidSurface as="section" tilt className="flex flex-col items-center justify-center rounded-2xl py-16 text-center">
+      <Logo size="xl" showWordmark={false} />
+      <h2 className="mt-4 text-lg font-semibold tracking-[-0.02em] text-white">
+        LinkResurrector
+      </h2>
+      <p className="mt-1 font-mono text-xs text-zinc-400">Version 1.3.0</p>
+    </LiquidSurface>
   );
 }
