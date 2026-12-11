@@ -297,7 +297,6 @@ LinkResurrector/
 - **Zero Telemetry & Local Vault:** Links, trusted whitelist settings, and wallpapers remain solely inside your browser profile (`chrome.storage.local` + `IndexedDB`). LinkResurrector has no remote analytics server or developer backend.
 - **Respects Bot Protections & Paywalls:** HTTP `401`, `403`, and `429` responses are treated cleanly as `restricted`; LinkResurrector never attempts to solve CAPTCHAs or bypass logins/paywalls.
 - **Heuristic Matching Disclaimer:** A verified migration (`>= 80/100`) reflects automated HTTP, archive, and public-API correlation signals, while unverified, last-known, and dead links stay locked in UI. Always review external destination URLs shown in the Leave Warning prompt before continuing.
-- **Privacy & Terms:** See our [Privacy Policy](PRIVACY.md) and [Terms and Conditions](TERMS.md).
 - **License:** Distributed under the [MIT License](LICENSE). Users and operators are responsible for complying with applicable laws and third-party website rate limits/Terms of Service.
 
 ---
